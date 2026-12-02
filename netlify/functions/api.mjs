@@ -382,8 +382,10 @@ function siteCode(en, ar) {
 }
 function nextEmpId(en, ar) {
   const code = siteCode(en, ar), re = new RegExp('^LAC-' + code + '-(\\d+)$');
-  let max = 0, width = 3; for (const x of SEED.emps) { const m = re.exec(x[0]); if (m) { max = Math.max(max, Number(m[1])); width = Math.max(width, m[1].length); } }
-  let n = max + 1, id; do { id = 'LAC-' + code + '-' + String(n).padStart(width, '0'); n++; } while (SEED.emps.some((x) => x[0] === id));
+  /* deleted employees keep their profile and evaluations under their id, so their numbers are never given again */
+  const used = new Set([...SEED.emps.map((x) => x[0]), ...(BASE ? BASE.emps.map((x) => x[0]) : []), ...Object.keys(SEED.profiles || {})]);
+  let max = 0, width = 3; for (const k of used) { const m = re.exec(k); if (m) { max = Math.max(max, Number(m[1])); width = Math.max(width, m[1].length); } }
+  let n = max + 1, id; do { id = 'LAC-' + code + '-' + String(n).padStart(width, '0'); n++; } while (used.has(id));
   return id;
 }
 async function evals() { await migrateV3(); return getJSON('evals', {}); }

@@ -1240,8 +1240,9 @@ function nextEmpIdLocal(en, ar) {
   var code = Object.keys(tally).sort(function (a, b) { return tally[b] - tally[a]; })[0];
   if (!code) { var t = key + ' ' + kar; code = /baghdad|بغداد/i.test(t) ? 'BG' : /erbil|اربيل|أربيل/i.test(t) ? 'ER' : /mosul|موصل/i.test(t) ? 'MO' : /basra|بصرة/i.test(t) ? 'BS' : 'HQ'; }
   var max = 0, w = 3, re = new RegExp('^LAC-' + code + '-(\\d+)$');
-  S.data.emps.forEach(function (x) { var m = re.exec(x[0]); if (m) { max = Math.max(max, +m[1]); w = Math.max(w, m[1].length); } });
-  var n = max + 1, id; do { id = 'LAC-' + code + '-' + String(n).padStart(w, '0'); n++; } while (EMP[id]); return id;
+  var used = {}; S.data.emps.forEach(function (x) { used[x[0]] = 1; }); Object.keys(S.data.profiles || {}).forEach(function (k) { used[k] = 1; });
+  Object.keys(used).forEach(function (k) { var m = re.exec(k); if (m) { max = Math.max(max, +m[1]); w = Math.max(w, m[1].length); } });
+  var n = max + 1, id; do { id = 'LAC-' + code + '-' + String(n).padStart(w, '0'); n++; } while (used[id]); return id;
 }
 function empEditor(id) {
   var isNew = !id, e = isNew ? ['', '', '', '', '', '', ''] : EMP[id].slice(), p = profileOf(id), orgs = S.data.orgs || { companies: [], brands: [] };
