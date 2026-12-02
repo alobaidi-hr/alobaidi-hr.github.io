@@ -237,7 +237,7 @@ function cleanPurpose(p) {
 }
 const cleanSig = (x) => (typeof x === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(x) && x.length < 90000 ? x : '');
 const WF_NAMES = { employee: 'بانتظار توقيع الموظف', head: 'عند مدير القسم', hr: 'مراجعة الموارد البشرية', ops: 'عند مدير العمليات', gm: 'عند المدير العام', ceo: 'عند الرئيس التنفيذي', returned: 'مُعاد للمقيّم', done: 'معتمد نهائياً', cancelled: 'ملغاة' };
-const PROFILE_KEYS = ['phone', 'email', 'hire', 'birth', 'company', 'brand', 'grade', 'contract', 'nat', 'address', 'notes'];
+const PROFILE_KEYS = ['empno', 'phone', 'email', 'hire', 'birth', 'company', 'brand', 'grade', 'contract', 'nat', 'address', 'notes'];
 /* an employee's department: the org-structure placement when HR set one, otherwise the job's department */
 const empDept = (e) => { const pf = SEED && SEED.profiles && SEED.profiles[e[0]]; return pf && pf.dept ? Number(pf.dept) : (JOBS[e[2]] ? JOBS[e[2]].dept : 0); };
 
@@ -798,6 +798,7 @@ const R = {
     const ed = await getJSON('edits', {}); ed.emps = ed.emps || {}; ed.profiles = ed.profiles || {}; ed.emps[e[0]] = e;
     const pf = { ...(ed.profiles[e[0]] || {}) }, f = emp.profile || {};
     for (const k of PROFILE_KEYS) if (f[k] !== undefined) pf[k] = s(f[k], k === 'notes' ? 1500 : 200);
+    if (pf.empno) { pf.empno = String(pf.empno).replace(/\s+/g, ''); if (!/^[0-9A-Za-z-]{1,20}$/.test(pf.empno)) err('invalid', 'رقم الموظف غير صالح'); const dup = Object.keys(ed.profiles).find((k) => k !== e[0] && ed.emps[k] !== null && ed.profiles[k] && ed.profiles[k].empno === pf.empno); if (dup) err('exists', 'رقم الموظف ' + pf.empno + ' مسجّل لموظف آخر (' + dup + ')'); } else delete pf.empno;
     if (wantDept !== null) { if (wantDept !== JOBS[e[2]].dept) pf.dept = wantDept; else if (pf.org !== 'chart') delete pf.dept; }
     if (emp.mgrId !== undefined) { if (mgrE) { pf.mgrId = mgrE[0]; pf.mgr = mgrE[1]; } else { delete pf.mgrId; } }
     pf.history = pf.history || [];
