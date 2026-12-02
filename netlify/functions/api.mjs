@@ -801,6 +801,7 @@ const R = {
     const pf = { ...(ed.profiles[e[0]] || {}) }, f = emp.profile || {};
     for (const k of PROFILE_KEYS) if (f[k] !== undefined) pf[k] = s(f[k], k === 'notes' ? 1500 : 200);
     if (pf.empno) { pf.empno = String(pf.empno).replace(/\s+/g, ''); if (!/^[0-9A-Za-z-]{1,20}$/.test(pf.empno)) err('invalid', 'رقم الموظف غير صالح'); const dup = Object.keys(ed.profiles).find((k) => k !== e[0] && ed.emps[k] !== null && ed.profiles[k] && ed.profiles[k].empno === pf.empno); if (dup) err('exists', 'رقم الموظف ' + pf.empno + ' مسجّل لموظف آخر (' + dup + ')'); } else delete pf.empno;
+    if (emp.title !== undefined) pf.title = s(emp.title, 120);
     if (wantDept !== null) { if (wantDept !== JOBS[e[2]].dept) pf.dept = wantDept; else if (pf.org !== 'chart') delete pf.dept; }
     if (emp.mgrId !== undefined) { if (mgrE) { pf.mgrId = mgrE[0]; pf.mgr = mgrE[1]; } else { delete pf.mgrId; } }
     pf.history = pf.history || [];
