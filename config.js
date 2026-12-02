@@ -1,2 +1,2 @@
-/* الخادم: خادم الشركة على Hostinger بجانب نظام الـERP (منذ 17/11/2026، بدل Netlify) — الواجهة هنا وعلى https://erp.g-n-group.com/hr/ */
-window.LO_CONFIG = { API_URL: 'https://erp.g-n-group.com/jdkpi/api' };
+/* الخادم: خادم الشركة على Hostinger بجانب نظام الـERP — العنوان https://jdkpi.g-n-group.com/ (منذ 2/12/2026) */
+window.LO_CONFIG = { API_URL: 'https://jdkpi.g-n-group.com/api' };
