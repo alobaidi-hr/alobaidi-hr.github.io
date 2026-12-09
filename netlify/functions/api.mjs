@@ -37,7 +37,7 @@ function applyEdits(B, ed) {
     return out;
   };
   return { ...B, jobs: merge(B.jobs, (j) => j.code, ed.jobs), emps: merge(B.emps, (e) => e[0], ed.emps),
-    depts: merge(B.depts, (d) => String(d.no), ed.depts).sort((a, b) => a.no - b.no), crit: ed.crit || B.crit, profiles: ed.profiles || {}, orgs: ed.orgs || { companies: [], brands: [] } };
+    depts: merge(B.depts, (d) => String(d.no), ed.depts).sort((a, b) => a.no - b.no), crit: ed.crit || B.crit, profiles: ed.profiles || {}, orgs: ed.orgs || { companies: [], brands: [] }, jobMap: ed.jobMap || {}, erpTitles: ed.erpTitles || null };
 }
 async function loadData(required = true) {
   if (!BASE) { const d = await getJSON('data', null); if (d) BASE = { ...PUB, ...d }; }
@@ -218,6 +218,70 @@ function cleanJob(j) {
       qual: { Education: pair(q.Education, 600), Experience: pair(q.Experience, 600), Languages: pair(q.Languages, 600) },
       tech: list(b.tech), beh: list(b.beh),
       ov: { 'Reports To': pair(o['Reports To'], 200), Grade: [s((o.Grade || [])[0], 200)], Branches: [s((o.Branches || [])[0], 200)], Headcount: [s((o.Headcount || [])[0], 20)], 'Employment Type': [s((o['Employment Type'] || [])[0], 200)] } } };
+}
+/* ---------- linking the portal's job descriptions to the ERP's job titles ---------- */
+const erpCodeOf = (code) => { const m = SEED && SEED.jobMap && SEED.jobMap[code]; return m && m.erp ? m.erp : ''; };
+const ERP_API_URL = () => (process.env.ERP_API_URL || '').replace(/\/+$/, '');
+const erpLinkInfo = (rec) => ({ configured: !!(rec && rec.key), url: ERP_API_URL(), at: rec ? rec.at : '', by: rec ? rec.by : '', tail: rec && rec.key ? rec.key.slice(-4) : '' });
+/* the same folding as the ERP's search: alef forms, yaa/alef maqsura, taa marbuta/haa, hamza seats, tashkeel, digits */
+function foldTitle(t) {
+  return String(t == null ? '' : t).normalize('NFKC').replace(/[ً-ٰٟـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+/* portal department name → the ERP's name for it (as in the ERP's own DEPARTMENT_ALIASES) */
+const DEPARTMENT_ALIASES = { 'المالية والمحاسبة': 'المالية والحسابات', 'أسطول النقل': 'النقل', 'المستودعات': 'المخازن', 'الأمن': 'الأمن والحراسة', 'التسويق': 'قسم التسويق', 'علاقات العملاء': 'علاقات العملاء', 'تجربة العملاء': 'علاقات العملاء' };
+async function fetchErpTitles() {
+  const url = ERP_API_URL(); const rec = await getJSON('secret/erpApi', null);
+  if (!url) err('erp_off', 'عنوان الـ ERP غير مضبوط على الخادم (ERP_API_URL).');
+  if (!rec || !rec.key) err('erp_off', 'ضع مفتاح قراءة الـ ERP أولاً (صلاحية org.read).');
+  let res; try { res = await fetch(url + '/integrations/v1/job-titles', { headers: { 'X-API-Key': rec.key, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) }); }
+  catch { err('erp_down', 'تعذّر الوصول إلى الـ ERP. حاول بعد قليل.'); }
+  if (res.status === 401 || res.status === 403) err('erp_auth', 'رفض الـ ERP المفتاح. تأكد أنه فعّال وصلاحيته org.read.');
+  if (!res.ok) err('erp_down', 'ردّ الـ ERP بخطأ (' + res.status + ').');
+  const body = await res.json().catch(() => null), d = body && body.data;
+  if (!d || !Array.isArray(d.jobTitles)) err('erp_down', 'ردّ الـ ERP بصيغة غير متوقعة.');
+  const s = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+  const titles = d.jobTitles.filter((t) => t && t.code).map((t) => ({ code: s(t.code, 30), name: s(t.name, 160), nameAr: s(t.nameAr, 160), nameEn: s(t.nameEn, 160),
+    dept: t.department ? { code: s(t.department.code, 40), name: s(t.department.name, 160) } : null,
+    aliases: (Array.isArray(t.aliases) ? t.aliases : []).map((a) => ({ code: s(a && a.code, 30), name: s(a && a.name, 160) })) }));
+  return { titles };
+}
+/* JD department ↔ ERP department: the ERP name (through the aliases), or the unit in the JD code (LO-SAL-xx) = the ERP code's first part */
+function sameDept(job, dept, erpTitle) {
+  const unit = (/^LO-([A-Z]+)-/.exec(job.code) || [])[1];
+  if (unit && (erpTitle.code.split('-')[0] === unit || (erpTitle.dept && erpTitle.dept.code.toUpperCase() === unit))) return true;
+  if (!erpTitle.dept || !dept) return false;
+  const want = new Set([DEPARTMENT_ALIASES[String(dept.ar || '').trim()], dept.ar, dept.en].filter(Boolean).map(foldTitle));
+  return want.has(foldTitle(erpTitle.dept.name)) || want.has(foldTitle(erpTitle.dept.code));
+}
+/* the matching table: saved link → new code → old code (the ERP's aliases) → folded name in the same department; never guessed */
+function planTitleMap(seed, erp) {
+  const byCode = new Map(erp.titles.map((t) => [t.code.toUpperCase(), t]));
+  const byAlias = new Map(); for (const t of erp.titles) for (const a of t.aliases) if (a.code) { const k = a.code.toUpperCase(); byAlias.set(k, [...(byAlias.get(k) || []), t]); }
+  const map = seed.jobMap || {};
+  const rows = seed.jobs.map((j) => {
+    const dept = seed.depts.find((d) => d.no === j.dept), base = { code: j.code, ar: j.ar, en: j.en, dept: j.dept, deptName: dept ? dept.ar : '' };
+    const saved = map[j.code];
+    if (saved && saved.erp && byCode.has(saved.erp.toUpperCase())) return { ...base, status: 'saved', method: saved.method || 'saved', erp: byCode.get(saved.erp.toUpperCase()).code };
+    if (saved && saved.erp && byAlias.has(saved.erp.toUpperCase()) && byAlias.get(saved.erp.toUpperCase()).length === 1) return { ...base, status: 'auto', method: 'recoded', erp: byAlias.get(saved.erp.toUpperCase())[0].code };
+    if (byCode.has(j.code.toUpperCase())) return { ...base, status: 'auto', method: 'new_code', erp: byCode.get(j.code.toUpperCase()).code };
+    const viaOld = byAlias.get(j.code.toUpperCase()) || [];
+    if (viaOld.length === 1) return { ...base, status: 'auto', method: 'old_code', erp: viaOld[0].code };
+    if (viaOld.length > 1) return { ...base, status: 'ambiguous', method: 'old_code', candidates: viaOld.map((t) => t.code) };
+    const names = new Set([j.ar, j.en].filter(Boolean).map(foldTitle).filter(Boolean));
+    const viaName = erp.titles.filter((t) => sameDept(j, dept, t) && [t.name, t.nameAr, t.nameEn, ...t.aliases.map((a) => a.name)].some((n) => n && names.has(foldTitle(n))));
+    if (viaName.length === 1) return { ...base, status: 'auto', method: 'name', erp: viaName[0].code };
+    if (viaName.length > 1) return { ...base, status: 'ambiguous', method: 'name', candidates: viaName.map((t) => t.code) };
+    return { ...base, status: 'pending' };
+  });
+  /* one ERP title, one description: two descriptions landing on the same title are both held for HR */
+  const claims = {}; for (const r of rows) if (r.erp) (claims[r.erp] = claims[r.erp] || []).push(r);
+  for (const list of Object.values(claims)) if (list.length > 1) for (const r of list) { if (r.status === 'saved') continue; r.candidates = [r.erp]; r.status = 'duplicate'; r.with = list.filter((x) => x !== r).map((x) => x.code); delete r.erp; }
+  const count = (st) => rows.filter((r) => r.status === st).length;
+  const summary = { total: rows.length, saved: count('saved'), auto: count('auto'), pending: count('pending'), duplicate: count('duplicate') + count('ambiguous'), erpTitles: erp.titles.length,
+    erpWithoutJd: erp.titles.filter((t) => !rows.some((r) => r.erp === t.code)).length };
+  const hash = crypto.createHash('sha256').update(JSON.stringify([rows.map((r) => [r.code, r.status, r.erp || '', (r.candidates || []).join(',')]), erp.titles.map((t) => t.code)])).digest('hex').slice(0, 16);
+  return { rows, summary, hash };
 }
 function checkKpis(k) {
   if (k.length < 1 || k.length > 15) err('invalid', 'عدد مؤشرات الأداء بين 1 و 15');
@@ -581,7 +645,7 @@ async function archiveEval(r, extra = {}) {
   const content = { eval: JSON.parse(JSON.stringify(r)), versions: r.versions.map((x) => ({ v: x.v, at: x.at, kind: x.kind, by: x.by, reason: x.reason, sha: x.sha })) };
   const item = { ref, type: 'performance_eval', typeName: 'تقييم أداء', module: 'performance', srcId: r.id, v: r.v, round: r.wf.round,
     title: (r.pp && r.pp.k !== 'periodic' ? ({ raise: 'زيادة راتب', promo_raise: 'ترقية مع زيادة', promo: 'ترقية', move: 'نقل', confirm: 'تثبيت' })[r.pp.k] + ' — ' : '') + ({ annual: 'سنوي', mid: 'نصف سنوي', quarter: 'ربع سنوي', probation: 'نهاية التجربة' }[r.type] || r.type) + ' ' + r.period,
-    emp: { id: r.emp.id, name: r.emp.name, code: r.emp.code, dept: r.emp.dept, deptName: dept ? dept.ar : '', branch: meta.branch, company: meta.company, companyName: meta.companyName, brand: meta.brandName },
+    emp: { id: r.emp.id, name: r.emp.name, code: r.emp.code, erpCode: r.emp.erpCode || erpCodeOf(r.emp.code), dept: r.emp.dept, deptName: dept ? dept.ar : '', branch: meta.branch, company: meta.company, companyName: meta.companyName, brand: meta.brandName },
     F: r.F, archived: ts, approvedAt: (fin.find((s) => s.role === (r.wf.ceo ? 'ceo' : 'gm')) || {}).at || ts, submitted: r.submitted, effective: (r.pp && r.pp.date) || '',
     status: 'active', exec: { status: execInit(r.pp), history: [] }, supersedes: extra.supersedes || '', supersededBy: '', cancelledBy: '', changeRequests: [], notes: [],
     chain: fin.map((s) => ({ role: s.role, name: s.name, title: s.title || '', email: s.email || '', at: s.at, v: s.v, round: s.round })), sha: sha(content) };
@@ -664,7 +728,7 @@ const R = {
       user: pu, settings: publicSettings(st), depts: SEED.depts,
       jobs: SEED.jobs.filter((j) => pu.allJD || inDept(j.dept)),
       emps: SEED.emps.filter((e) => inDept(empDept(e))),
-      crit: SEED.crit, authority: SEED.authority, orgs: SEED.orgs,
+      crit: SEED.crit, authority: SEED.authority, orgs: SEED.orgs, jobMap: SEED.jobMap, erpTitles: SEED.erpTitles ? SEED.erpTitles.titles : null,
       evals: Object.values(await evals()).filter((x) => x.ev.email === email).sort((a, b) => (a.updated < b.updated ? 1 : -1)),
     };
     res.profiles = {}; for (const e of res.emps) if (SEED.profiles[e[0]]) res.profiles[e[0]] = SEED.profiles[e[0]];
@@ -717,7 +781,7 @@ const R = {
     const ts = now(), id = ex ? ex.id : crypto.randomBytes(5).toString('hex').toUpperCase();
     const out = {
       id, created: ex ? ex.created : ts, updated: ts, submitted: ex ? (ex.submitted || ex.created) : ts, resubmitted: ex ? ts : '', type: rec.type, period,
-      emp: { id: e[0], name: e[1], code: e[2], dept, br: e[4] || e[3], rep: e[6] || e[5] },
+      emp: { id: e[0], name: e[1], code: e[2], erpCode: erpCodeOf(e[2]), dept, br: e[4] || e[3], rep: e[6] || e[5] },
       a, b, ...c, n: { s: clip(n.s), d: clip(n.d), t: clip(n.t), g: clip(n.g) },
       pp, rcs: (Array.isArray(rec.rcs) ? rec.rcs : []).filter((x, i, a) => REC_KEYS.includes(x) && a.indexOf(x) === i),
       k: ex0 ? ex0.k : job.b.kpis.map((x) => ({ en: x.en, ar: x.ar, t_en: x.t_en, t_ar: x.t_ar, w: x.w })), cw: ex0 ? ex0.cw : SEED.crit.map((x) => [x[0], x[1], x[2]]),
@@ -767,9 +831,19 @@ const R = {
     if (!SEED.depts.some((d) => d.no === j.dept)) err('invalid', 'اختر القسم');
     if (!j.ar && !j.en) err('invalid', 'اكتب المسمى الوظيفي');
     if (isNew && JOBS[j.code]) err('exists', 'يوجد وصف وظيفي بنفس الرمز');
+    let newLink = null;
+    if (isNew && SEED.erpTitles) {
+      /* the ERP is the only source of titles: a new description is written for a title that exists there and has none yet */
+      const want = String((job || {}).erpCode || '').trim().toUpperCase(), t = SEED.erpTitles.titles.find((x) => x.code.toUpperCase() === want);
+      if (!t) err('invalid', 'اختر المسمى من قائمة مسميات الـ ERP. المسمى الجديد يُنشأ في الـ ERP أولاً ثم يظهر هنا.');
+      if (Object.values(SEED.jobMap).some((m) => m && m.erp === t.code)) err('exists', 'لهذا المسمى وصف وظيفي في البوابة بالفعل');
+      newLink = t;
+    }
     if (!isNew && !JOBS[j.code]) err('not_found', 'الوصف الوظيفي غير موجود');
     checkKpis(j.b.kpis);
-    const ed = await getJSON('edits', {}); ed.jobs = ed.jobs || {}; ed.jobs[j.code] = j; await setJSON('edits', ed);
+    const ed = await getJSON('edits', {}); ed.jobs = ed.jobs || {}; ed.jobs[j.code] = j;
+    if (newLink) { const a = await auth(token); ed.jobMap = { ...(ed.jobMap || {}), [j.code]: { erp: newLink.code, name: newLink.name, dept: newLink.dept, old: j.code, method: 'new_jd', at: now(), by: a.u.name } }; }
+    await setJSON('edits', ed);
     return { job: j };
   },
   async deleteJob({ token, code }) {
@@ -1174,10 +1248,52 @@ const R = {
     s.erpLastPull = now(); await setJSON('settings', s); await logVisit('erp', 'ERP', 'erp-pull', evs.length + ' evals');
     return { feed: { format: 'lo-hr.feed', version: 1, exportedAt: now(), source: 'L-O HR System',
       departments: SEED.depts.map((d) => ({ no: d.no, en: d.en, ar: d.ar })),
-      jobs: SEED.jobs.map((j) => ({ code: j.code, dept: j.dept, en: j.en, ar: j.ar, b: j.b })),
+      jobs: SEED.jobs.map((j) => ({ code: j.code, erpCode: erpCodeOf(j.code) || null, dept: j.dept, en: j.en, ar: j.ar, b: j.b })),
       employees: SEED.emps.map((e) => { const pf = SEED.profiles[e[0]] || {}; return { id: e[0], name: e[1], job: e[2], dept: empDept(e), unit: pf.unit || '', title: pf.title || '', manager: pf.mgr || e[5] || '', branch: e[3] || '' }; }),
       evaluations: evs.map((r) => ({ id: r.id, empId: r.emp.id, type: r.type, period: r.period, score: r.F, rating: r.r, recommendations: r.rcs || r.rc, version: r.v, approvedAt: r.doneAt || '', record: r.recordRef || '',
         action: r.pp && r.pp.k !== 'periodic' ? { kind: r.pp.k, effective: r.pp.date || '', pct: r.pp.pct, iqd: r.pp.iqd, usd: r.pp.usd, currency: r.pp.cur, newBasic: r.pp.newBase, jobTo: r.pp.job || '', titleTo: r.pp.titleTo || '', gradeTo: r.pp.gradeTo || '' } : null })) } };
+  },
+  /* ---------- job titles from the ERP: the ERP is the only source of names and codes (read only) ---------- */
+  async erpTitlesKey({ token, key, clear }) {
+    const { email, u } = await admin(token); if (!isOwner(u)) err('forbidden', 'مفتاح قراءة الـ ERP يضعه مالك النظام فقط');
+    if (clear) { await store().delete('secret/erpApi'); await logVisit(email, u.name, 'erp-titles-key', 'cleared'); return erpLinkInfo(null); }
+    if (key === undefined) return erpLinkInfo(await getJSON('secret/erpApi', null));
+    key = String(key || '').trim(); if (!/^lo_[A-Za-z0-9]{8}_[A-Za-z0-9_-]{20,}$/.test(key)) err('invalid', 'المفتاح غير صالح. انسخه كما ظهر في الـ ERP («الربط»، صلاحية org.read).');
+    const rec = { key, at: now(), by: u.name }; await setJSON('secret/erpApi', rec); await logVisit(email, u.name, 'erp-titles-key', 'set'); return erpLinkInfo(rec);
+  },
+  async titleMapPreview({ token }) {
+    await admin(token); await loadData();
+    const erp = await fetchErpTitles(); const plan = planTitleMap(SEED, erp);
+    return { ...plan, erpTitles: erp.titles.map((t) => ({ code: t.code, name: t.name, nameAr: t.nameAr, dept: t.dept })) };
+  },
+  async titleMapApply({ token, decisions, planHash }) {
+    const { email, u } = await admin(token); await loadData();
+    const erp = await fetchErpTitles(); const plan = planTitleMap(SEED, erp);
+    if (planHash && planHash !== plan.hash) err('stale', 'تغيّرت قائمة الـ ERP أو الأوصاف منذ المعاينة. اعرض المعاينة من جديد.');
+    decisions = decisions && typeof decisions === 'object' ? decisions : {};
+    const byCode = new Map(erp.titles.map((t) => [t.code.toUpperCase(), t]));
+    const final = {};
+    for (const r of plan.rows) {
+      if (r.status === 'auto' || r.status === 'saved') { final[r.code] = r.erp; continue; }
+      const want = String(decisions[r.code] || '').trim().toUpperCase(); if (!want) continue;
+      const t = byCode.get(want); if (!t) err('invalid', 'المسمى ' + want + ' غير موجود في الـ ERP');
+      final[r.code] = t.code;
+    }
+    const used = {}; for (const [c, e] of Object.entries(final)) { if (used[e]) err('invalid', 'المسمى ' + e + ' اختير لوصفين: ' + used[e] + ' و' + c + '. كل مسمى في الـ ERP له وصف واحد.'); used[e] = c; }
+    const ed = await getJSON('edits', {}), old = ed.jobMap || {}, next = { ...old }, ts = now(); let changed = 0;
+    for (const r of plan.rows) {
+      const e = final[r.code]; if (!e) continue;
+      if (old[r.code] && old[r.code].erp === e) continue;
+      const t = byCode.get(e.toUpperCase());
+      next[r.code] = { erp: t.code, name: t.name, nameAr: t.nameAr || '', dept: t.dept, old: r.code, method: r.status === 'auto' ? r.method : 'hr', at: ts, by: u.name, email }; changed++;
+    }
+    const snap = { at: ts, titles: erp.titles.map((t) => ({ code: t.code, name: t.name, nameAr: t.nameAr || '', dept: t.dept })) };
+    const sameSnap = ed.erpTitles && JSON.stringify(ed.erpTitles.titles) === JSON.stringify(snap.titles);
+    if (!changed && sameSnap) return { changed: 0, summary: plan.summary };
+    ed.jobMap = next; ed.erpTitles = sameSnap ? ed.erpTitles : snap;
+    ed.titleMapRuns = (ed.titleMapRuns || []).concat([{ at: ts, by: u.name, email, changed, summary: plan.summary }]).slice(-100);
+    await setJSON('edits', ed); await logVisit(email, u.name, 'title-map', changed + ' linked');
+    return { changed, summary: plan.summary };
   },
   async saveFx({ token, rate }) {
     const { email, u } = await admin(token), x = Number(rate); if (!(x > 0 && x < 1e6)) err('invalid', 'سعر الصرف غير صالح');

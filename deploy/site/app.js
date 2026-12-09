@@ -408,7 +408,7 @@ VIEWS.jd = function (v, code) {
         by[no].map(function (j) {
           var holders = S.data.emps.filter(function (e) { return e[2] === j.code; });
           var who = hitEmp[j.code] ? '<span style="color:var(--accent);font-weight:600">' + hitEmp[j.code].map(function (e) { return esc(e[1]); }).join('، ') + '</span>' : '';
-          return '<a class="jdcard" href="#/jd/' + encodeURIComponent(j.code) + '"><span class="tt">' + esc(j.ar) + '</span><span class="en">' + esc(j.en) + '</span><span class="meta"><span class="tag">' + esc(j.code) + '</span><span>' + j.b.kpis.length + ' مؤشرات</span><span>·</span><span>' + holders.length + ' موظف</span></span>' + (who ? '<span class="meta">' + who + '</span>' : '') + '</a>';
+          return '<a class="jdcard" href="#/jd/' + encodeURIComponent(j.code) + '"><span class="tt">' + esc(j.ar) + '</span><span class="en">' + esc(j.en) + '</span><span class="meta"><span class="tag">' + esc(jcode(j.code)) + '</span><span>' + j.b.kpis.length + ' مؤشرات</span><span>·</span><span>' + holders.length + ' موظف</span></span>' + (who ? '<span class="meta">' + who + '</span>' : '') + '</a>';
         }).join('') + '</div>';
     }).join('');
   };
@@ -426,7 +426,7 @@ function jdDetail(v, code) {
   v.innerHTML = head(esc(j.ar), '<span class="en" style="font-size:14px">' + esc(j.en) + '</span>', '<a href="#/jd">الأوصاف الوظيفية</a> ‹ ' + esc(d.ar || ''),
       (canEdit('jd', j.dept) ? '<button class="btn sec" id="ejd">' + ic('set') + 'تعديل الوصف والمؤشرات</button>' : '') + '<button class="btn sec" id="pjd">' + ic('print') + 'طباعة الوصف</button>' + (canEval ? '<a class="btn pri" href="#/eval?job=' + encodeURIComponent(code) + '">' + ic('eval') + 'تقييم شاغلي الوظيفة</a>' : '')) +
     '<div class="stack"><div class="card"><div class="bd ov">' +
-    '<div class="kv"><span>رمز الوظيفة · Code</span><b class="num">' + esc(code) + '</b></div><div class="kv"><span>القسم · Department</span><span>' + esc(d.ar) + '<br><span class="en">' + esc(d.en) + '</span></span></div>' +
+    '<div class="kv"><span>رمز الوظيفة · Code</span><span>' + jcodeHtml(code) + '</span></div><div class="kv"><span>القسم · Department</span><span>' + esc(d.ar) + '<br><span class="en">' + esc(d.en) + '</span></span></div>' +
     ovItem('Grade', 'الدرجة') + ovItem('Reports To', 'المرجع') + ovItem('Branches', 'مواقع العمل') + ovItem('Employment Type', 'نوع التوظيف') + ovItem('Headcount', 'العدد') + '</div></div>' +
     '<div class="card"><div class="hd"><h2>الغرض من الوظيفة</h2><span class="en">Job purpose</span></div><div class="bd"><p style="margin:0 0 6px">' + esc(b.purpose[1]) + '</p><p class="en" style="margin:0">' + esc(b.purpose[0]) + '</p></div></div>' +
     '<div class="card"><div class="hd"><h2>المهام والمسؤوليات</h2><span class="en">Duties &amp; responsibilities</span></div><div class="bd"><ol class="duties">' + b.duties.map(function (x) { return '<li><div>' + esc(x[1]) + '<div class="en">' + esc(x[0]) + '</div></div></li>'; }).join('') + '</ol></div></div>' +
@@ -454,7 +454,7 @@ VIEWS.kpi = function (v) {
       j.b.kpis.forEach(function (k) { if (!q || (k.ar + ' ' + k.en + ' ' + j.ar + ' ' + j.en + ' ' + j.code).toLowerCase().indexOf(q) >= 0) rows.push([j, k]); });
     });
     $('#kc').textContent = rows.length + ' مؤشر';
-    $('#kb').innerHTML = rows.slice(0, 600).map(function (x) { var j = x[0], k = x[1]; return '<tr class="click" data-c="' + esc(j.code) + '"><td><b>' + esc(j.ar) + '</b><div class="num muted" style="font-size:11px">' + esc(j.code) + '</div></td><td>' + esc(k.ar || k.en) + '<div class="en">' + esc(k.en) + '</div></td><td>' + esc(k.t_ar || k.t_en) + '</td><td>' + esc(k.m_ar || k.m_en) + '</td><td>' + esc(k.f_ar || k.f_en) + '</td><td class="num"><b>' + k.w + '%</b></td>' + (canEdit('jd') ? '<td>' + (canEdit('jd', j.dept) ? '<button class="btn sec sm" data-ed="' + esc(j.code) + '">تعديل</button>' : '') + '</td>' : '') + '</tr>'; }).join('') || '<tr><td colspan="7"><div class="empty">لا توجد نتائج</div></td></tr>';
+    $('#kb').innerHTML = rows.slice(0, 600).map(function (x) { var j = x[0], k = x[1]; return '<tr class="click" data-c="' + esc(j.code) + '"><td><b>' + esc(j.ar) + '</b><div class="num muted" style="font-size:11px">' + esc(jcode(j.code)) + '</div></td><td>' + esc(k.ar || k.en) + '<div class="en">' + esc(k.en) + '</div></td><td>' + esc(k.t_ar || k.t_en) + '</td><td>' + esc(k.m_ar || k.m_en) + '</td><td>' + esc(k.f_ar || k.f_en) + '</td><td class="num"><b>' + k.w + '%</b></td>' + (canEdit('jd') ? '<td>' + (canEdit('jd', j.dept) ? '<button class="btn sec sm" data-ed="' + esc(j.code) + '">تعديل</button>' : '') + '</td>' : '') + '</tr>'; }).join('') || '<tr><td colspan="7"><div class="empty">لا توجد نتائج</div></td></tr>';
   };
   $('#kq').oninput = function () { st.q = this.value; draw(); };
   $('#kd').onchange = function () { st.dept = this.value; draw(); };
@@ -696,7 +696,7 @@ VIEWS.eval = function (v, editId, q) {
 
 function purposeCardHtml() {
   var by = {}; S.data.jobs.forEach(function (j) { (by[j.dept] = by[j.dept] || []).push(j); });
-  var jo = Object.keys(by).sort(function (a, b) { return a - b; }).map(function (no) { return '<optgroup label="' + esc(deptName(+no)) + '">' + by[no].map(function (j) { return '<option value="' + esc(j.code) + '">' + esc(j.ar) + ' · ' + esc(j.code) + '</option>'; }).join('') + '</optgroup>'; }).join('');
+  var jo = Object.keys(by).sort(function (a, b) { return a - b; }).map(function (no) { return '<optgroup label="' + esc(deptName(+no)) + '">' + by[no].map(function (j) { return '<option value="' + esc(j.code) + '">' + esc(j.ar) + ' · ' + esc(jcode(j.code)) + '</option>'; }).join('') + '</optgroup>'; }).join('');
   return '<div class="card" id="ppc"><div class="hd"><h2>4 · سبب التقييم والإجراء المقترح</h2><span class="en">Purpose &amp; proposed action</span></div><div class="bd stack">' +
     '<div class="pp-opts" role="radiogroup">' + PURP.map(function (p) { return '<label class="pp-opt"><input type="radio" name="pp" value="' + p[0] + '"' + (p[0] === 'periodic' ? ' checked' : '') + '>' + ic(p[3]) + '<b>' + p[1] + '</b><span class="en">' + p[2] + '</span></label>'; }).join('') + '</div>' +
     '<div id="pp_raise" hidden><div class="grid"><label class="f">الراتب الأساسي الحالي <span class="en">Current basic</span><input class="inp num" id="pp_base" type="number" min="0" step="1" dir="ltr" placeholder="تكمله الموارد البشرية إن لم يكن معروفاً"></label><label class="f">عملة الراتب <span class="en">Currency</span><select class="inp" id="pp_cur"><option value="IQD">دينار عراقي (د.ع)</option><option value="USD">دولار أمريكي ($)</option></select></label>' +
@@ -1010,8 +1010,8 @@ function trashBind(root, reload) {
 }
 function exportCSV(list) {
   var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
-  var hd = ['Date التاريخ', 'Employee ID الرقم', 'Name الاسم', 'Job Code', 'Job Title المسمى', 'Department القسم', 'Evaluator المقيم', 'Evaluator e-mail', 'Type النوع', 'Period الفترة', 'Section A', 'Section B', 'Final النهائية', 'Rating التقدير', 'Purpose سبب التقييم', 'Proposal الإجراء المقترح', 'Effective date', 'Justification المبررات', 'Recommendations التوصيات', 'System suggestion مقترح النظام', 'Status الحالة'];
-  var rows = list.map(function (r) { var j = JOB[r.emp.code] || {}; return [r.updated, r.emp.id, r.emp.name, r.emp.code, (j.ar || '') + ' / ' + (j.en || ''), deptName(r.emp.dept), r.ev.name, r.ev.email, TYPE[r.type][2], r.period, r.A, r.B, r.F, RATES[r.r][1] + ' / ' + RATES[r.r][0], PP[(r.pp && r.pp.k) || 'periodic'][1], ppDetail(r.pp), (r.pp && r.pp.date) || '', (r.pp && r.pp.why) || '', (r.rcs || r.rc).map(function (k) { return REC[k][0]; }).join('; '), r.rc.map(function (k) { return REC[k][0]; }).join('; '), STAT[r.status][2]].map(q).join(','); });
+  var hd = ['Date التاريخ', 'Employee ID الرقم', 'Name الاسم', 'Job Code (ERP)', 'Job Title المسمى', 'Department القسم', 'Evaluator المقيم', 'Evaluator e-mail', 'Type النوع', 'Period الفترة', 'Section A', 'Section B', 'Final النهائية', 'Rating التقدير', 'Purpose سبب التقييم', 'Proposal الإجراء المقترح', 'Effective date', 'Justification المبررات', 'Recommendations التوصيات', 'System suggestion مقترح النظام', 'Status الحالة'];
+  var rows = list.map(function (r) { var j = JOB[r.emp.code] || {}; return [r.updated, r.emp.id, r.emp.name, evCode(r), (j.ar || '') + ' / ' + (j.en || ''), deptName(r.emp.dept), r.ev.name, r.ev.email, TYPE[r.type][2], r.period, r.A, r.B, r.F, RATES[r.r][1] + ' / ' + RATES[r.r][0], PP[(r.pp && r.pp.k) || 'periodic'][1], ppDetail(r.pp), (r.pp && r.pp.date) || '', (r.pp && r.pp.why) || '', (r.rcs || r.rc).map(function (k) { return REC[k][0]; }).join('; '), r.rc.map(function (k) { return REC[k][0]; }).join('; '), STAT[r.status][2]].map(q).join(','); });
   if (window.LO_SAVE) return window.LO_SAVE('L-O_Evaluations_' + new Date().toISOString().slice(0, 10) + '.csv', '\uFEFF' + [hd.map(q).join(',')].concat(rows).join('\r\n'));
   var blob = new Blob(['﻿' + [hd.map(q).join(',')].concat(rows).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'L-O_Evaluations_' + new Date().toISOString().slice(0, 10) + '.csv';
@@ -1144,9 +1144,9 @@ VIEWS.settings = function (v) {
     '<div class="actions"><button class="btn pri" id="ss">حفظ الإعدادات</button></div><div class="msg" id="sm"></div></div></div>' +
     '<div class="card"><div class="hd"><h2>الشعار</h2></div><div class="bd stack"><div style="display:flex;gap:16px;align-items:center"><img id="lg" src="' + esc(shieldSrc()) + '" alt="" style="height:90px;background:var(--surface2);border-radius:8px;padding:6px"><div class="muted" style="font-size:12.5px">الشعار الحالي لشركة الليث العبيدي مدمج في النظام. يمكنك استبداله بصورة أخرى (PNG بخلفية شفافة).</div></div>' +
     '<label class="btn sec" style="width:max-content">اختيار صورة<input type="file" id="lf" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label><button class="btn sec sm" id="lr" style="width:max-content">إرجاع الشعار الأصلي</button></div></div></div>' +
-    '<div class="stack" style="margin-top:16px">' + (S.user.owner ? chainCard() + erpLinkCard() : '') + fxCard() + erpCard() + deptsCard() + orgsCard() + critCard() + '</div>';
+    '<div class="stack" style="margin-top:16px">' + (S.user.owner ? chainCard() + erpLinkCard() + titleMapCard() : '') + fxCard() + erpCard() + deptsCard() + orgsCard() + critCard() + '</div>';
   var xb = $('#erpx'); if (xb) xb.onclick = exportERP;
-  if (S.user.owner) { chainBind(); erpLinkBind(); }
+  if (S.user.owner) { chainBind(); erpLinkBind(); titleMapBind(); }
   $('#fx_s').onclick = function () { api('saveFx', { rate: $('#fx_v').value }).then(function (r) { S.data.fx = r.fx; toast('حُفظ سعر الصرف'); route(); }).catch(function (e) { toast(e.message); }); };
   var logo = s.logo || '';
   $('#lf').onchange = function () {
@@ -1170,6 +1170,11 @@ function canEdit(kind, dept) { if (isAdmin()) return true; var p = (S.user && S.
 function reloadData() { return api('bootstrap').then(function (r) { S.data = r; S.user = r.user; S.evals = r.evals || S.evals; index(); }); }
 function profileOf(id) { return (S.data.profiles || {})[id] || {}; }
 function orgName(kind, id) { var l = ((S.data.orgs || {})[kind] || []).filter(function (x) { return x.id === id; })[0]; return l ? (l.ar || l.en) : ''; }
+/* the ERP is the reference for job titles: the new code first, the portal's old one for reference */
+function jmap(c) { var m = S.data && S.data.jobMap; return m && m[c] && m[c].erp ? m[c] : null; }
+function jcode(c) { var m = jmap(c); return m ? m.erp : c; }
+function jcodeHtml(c) { var m = jmap(c); return m ? '<b class="num">' + esc(m.erp) + '</b> <span class="muted num" style="font-size:11px" title="الرمز القديم · Old code">(' + esc(c) + ')</span>' : '<b class="num">' + esc(c) + '</b>'; }
+function evCode(r) { return (r.emp && r.emp.erpCode) || jcode(r.emp.code); }
 function errBox(sel, e) { var m = $(sel); if (m) { m.className = 'msg err'; m.textContent = e.message || e; } }
 function twoClick(btn, label, fn) { if (!btn.dataset.ok) { btn.dataset.ok = '1'; var o = btn.innerHTML; btn.textContent = label; setTimeout(function () { if (btn.isConnected && btn.dataset.ok) { delete btn.dataset.ok; btn.innerHTML = o; } }, 4000); return; } fn(); }
 function resizeImage(file, max, type, q) {
@@ -1193,6 +1198,7 @@ function jdEditor(code) {
   var list = function (key, rows, row, addLbl) { return '<div class="ed-list" data-list="' + key + '">' + rows.map(row).join('') + '</div><button type="button" class="btn sec sm" data-add="' + key + '" style="width:max-content">' + ic('plus') + addLbl + '</button>'; };
   var sec = function (t, en, extra) { return '<div class="ed-sec"><span>' + t + ' <span class="en">' + en + '</span></span>' + (extra || '') + '</div>'; };
   var m = modal('<div class="mbox wide"><div class="card"><div class="hd"><h2>' + (isNew ? 'إضافة وصف وظيفي' : 'تعديل الوصف الوظيفي · ' + esc(code)) + '</h2></div><div class="bd stack">' +
+    (isNew && S.data.erpTitles ? '<label class="f">المسمى في الـ ERP <span class="en">ERP job title</span><select class="inp" id="j_erp"><option value="">— اختر مسمى ليس له وصف —</option>' + S.data.erpTitles.filter(function (t) { return !Object.keys(S.data.jobMap || {}).some(function (k) { return S.data.jobMap[k].erp === t.code; }); }).map(function (t) { return '<option value="' + esc(t.code) + '">' + esc(t.code) + ' · ' + esc(t.nameAr || t.name) + (t.dept ? ' — ' + esc(t.dept.name) : '') + '</option>'; }).join('') + '</select><span class="muted" style="font-size:11.5px">المسمى الجديد يُنشأ في الـ ERP أولاً ثم يظهر هنا.</span></label>' : (!isNew && jmap(code) ? '<div class="note">الرمز في الـ ERP: ' + jcodeHtml(code) + '</div>' : '')) +
     '<div class="grid"><label class="f">رمز الوظيفة <span class="en">Code</span><input class="inp num" id="j_code" dir="ltr" placeholder="LO-HR-05" value="' + esc(src.code) + '"' + (isNew ? '' : ' readonly') + '></label>' +
     '<label class="f">القسم <span class="en">Department</span><select class="inp" id="j_dept"><option value="">— اختر —</option>' + depts.map(function (d) { return '<option value="' + d.no + '"' + (d.no === src.dept ? ' selected' : '') + '>' + String(d.no).padStart(2, '0') + ' · ' + esc(d.ar) + '</option>'; }).join('') + '</select></label>' +
     '<label class="f">المسمى بالعربية<input class="inp" id="j_ar" value="' + esc(src.ar) + '"></label><label class="f">Job title (English)<input class="inp" id="j_en" dir="ltr" value="' + esc(src.en) + '"></label></div>' +
@@ -1222,6 +1228,7 @@ function jdEditor(code) {
       kpis: $$('[data-kpi]', m).map(function (r) { var k = {}; $$('[data-f]', r).forEach(function (i) { k[i.dataset.f] = i.dataset.f === 'w' ? Number(i.value) || 0 : i.value.trim(); }); return k; }).filter(function (k) { return k.ar || k.en; }),
       qual: {}, ov: { 'Reports To': [$('#o_rte').value.trim(), $('#o_rta').value.trim()], Grade: [$('#o_g').value.trim()], Branches: [$('#o_b').value.trim()], Headcount: [$('#o_h').value.trim()], 'Employment Type': [$('#o_t').value.trim()] } } };
     $$('[data-q]', m).forEach(function (r) { job.b.qual[r.dataset.q] = [$('.en', r).value.trim(), $('.ar', r).value.trim()]; });
+    if ($('#j_erp')) job.erpCode = $('#j_erp').value;
     var btn = this; btn.disabled = true;
     api('saveJob', { job: job, isNew: isNew }).then(function (r) { return reloadData().then(function () { closeModal(); toast('تم حفظ الوصف الوظيفي'); if (location.hash === '#/jd/' + encodeURIComponent(r.job.code)) route(); else location.hash = '#/jd/' + encodeURIComponent(r.job.code); }); })
       .catch(function (er) { btn.disabled = false; errBox('#j_msg', er); });
@@ -1248,7 +1255,7 @@ function empEditor(id) {
   var isNew = !id, e = isNew ? ['', '', '', '', '', '', ''] : EMP[id].slice(), p = profileOf(id), orgs = S.data.orgs || { companies: [], brands: [] };
   var jobs = S.data.jobs.filter(function (j) { return canEdit('emp', j.dept); });
   var byDept = {}; jobs.forEach(function (j) { (byDept[j.dept] = byDept[j.dept] || []).push(j); });
-  var jobOpts = Object.keys(byDept).sort(function (a, b) { return a - b; }).map(function (no) { return '<optgroup label="' + esc(deptName(+no)) + '">' + byDept[no].map(function (j) { return '<option value="' + esc(j.code) + '"' + (j.code === e[2] ? ' selected' : '') + '>' + esc(j.ar) + ' · ' + esc(j.code) + '</option>'; }).join('') + '</optgroup>'; }).join('');
+  var jobOpts = Object.keys(byDept).sort(function (a, b) { return a - b; }).map(function (no) { return '<optgroup label="' + esc(deptName(+no)) + '">' + byDept[no].map(function (j) { return '<option value="' + esc(j.code) + '"' + (j.code === e[2] ? ' selected' : '') + '>' + esc(j.ar) + ' · ' + esc(jcode(j.code)) + '</option>'; }).join('') + '</optgroup>'; }).join('');
   var curDept = isNew ? '' : String(empDept(e)), deptNos = Object.keys(byDept).map(Number);
   S.data.depts.forEach(function (d) { if (canEdit('emp', d.no) && deptNos.indexOf(d.no) < 0) deptNos.push(d.no); });
   var deptOpts = '<option value="">— اختر القسم —</option>' + deptNos.sort(function (a, b) { return a - b; }).map(function (no) { return '<option value="' + no + '"' + (String(no) === curDept ? ' selected' : '') + '>' + esc(deptName(no)) + '</option>'; }).join('');
@@ -1273,8 +1280,8 @@ function empEditor(id) {
   var jobSel = $('#e_job'), allJobOpts = jobSel.innerHTML;
   var filterJobs = function () { var d = $('#e_dept').value, cur = jobSel.value; if (!d) { jobSel.innerHTML = allJobOpts; jobSel.value = cur; return; }
     var own = (byDept[d] || []), other = jobs.filter(function (j) { return String(j.dept) !== d; });
-    jobSel.innerHTML = '<option value="">— اختر —</option>' + (own.length ? '<optgroup label="وظائف ' + esc(deptName(+d)) + '">' + own.map(function (j) { return '<option value="' + esc(j.code) + '">' + esc(j.ar) + ' · ' + esc(j.code) + '</option>'; }).join('') + '</optgroup>' : '') +
-      '<optgroup label="وظائف من أقسام أخرى">' + other.map(function (j) { return '<option value="' + esc(j.code) + '">' + esc(j.ar) + ' · ' + esc(j.code) + '</option>'; }).join('') + '</optgroup>';
+    jobSel.innerHTML = '<option value="">— اختر —</option>' + (own.length ? '<optgroup label="وظائف ' + esc(deptName(+d)) + '">' + own.map(function (j) { return '<option value="' + esc(j.code) + '">' + esc(j.ar) + ' · ' + esc(jcode(j.code)) + '</option>'; }).join('') + '</optgroup>' : '') +
+      '<optgroup label="وظائف من أقسام أخرى">' + other.map(function (j) { return '<option value="' + esc(j.code) + '">' + esc(j.ar) + ' · ' + esc(jcode(j.code)) + '</option>'; }).join('') + '</optgroup>';
     jobSel.value = cur; };
   var jdNote = function () { var j = JOB[jobSel.value]; $('#e_jd').innerHTML = j ? ic('jd').replace('<svg', '<svg width="14" height="14"') + ' يُربط تلقائياً بالوصف الوظيفي <b>' + esc(j.ar) + '</b> <span class="num">' + esc(j.code) + '</span> و' + ((j.b && j.b.kpis) || []).length + ' مؤشرات أداء' : ''; };
   var mgrCands = function () {
@@ -1739,7 +1746,7 @@ function paperDOCX(r) {
     var body = [];
     body.push(table([
       { cells: [H('الاسم'), { v: r.emp.name, b: true }, H('الرقم الوظيفي'), C(profileOf(r.emp.id).empno || r.emp.id)] },
-      { cells: [H('المسمى'), { v: (j0.ar || '') + ' · ' + r.emp.code }, H('القسم'), { v: d.ar || '' }] },
+      { cells: [H('المسمى'), { v: (j0.ar || '') + ' · ' + evCode(r) }, H('القسم'), { v: d.ar || '' }] },
       { cells: [H('موقع العمل'), { v: r.emp.br || '' }, H('المرجع المباشر'), { v: r.emp.rep || '' }] },
       { cells: [H('نوع التقييم'), { v: t[1] + ' — ' + t[2] }, H('الفترة / التاريخ'), C(r.period + ' · ' + r.updated.slice(0, 10))] }], [16, 34, 16, 34]));
     body.push(band('القسم (أ): مؤشرات الأداء الرئيسية', 'SECTION A — KPIs · 60%'));
@@ -1798,7 +1805,7 @@ function evalPaper(r) {
   var recAll = ['PROMO'].concat(r.type === 'probation' ? ['CONF', 'EXT'] : []).concat(['KEEP', 'DEV', 'PIP', 'TERM']);
   return '<div class="paper">' + letterhead('استمارة تقييم الأداء الوظيفي', 'EMPLOYEE PERFORMANCE EVALUATION', 'HR-EVAL-' + esc(r.id) + (r.v ? ' · v' + r.v : '') + (r.recordRef ? ' · ' + esc(r.recordRef) : '')) + (r.wf && r.wf.stage === 'cancelled' ? '<div class="band" style="background:#7a271a"><span>ملغاة — للاطلاع فقط</span><span class="en">CANCELLED</span></div>' : '') +
     '<table><tr><td class="k">الاسم <span class="en">Name</span></td><td><b>' + esc(r.emp.name) + '</b></td><td class="k">الرقم الوظيفي <span class="en">ID</span></td><td class="num">' + esc(profileOf(r.emp.id).empno || r.emp.id) + '</td></tr>' +
-    '<tr><td class="k">المسمى <span class="en">Job</span></td><td>' + esc(j.ar) + ' <span class="en">· ' + esc(j.en) + ' · ' + esc(r.emp.code) + '</span></td><td class="k">القسم <span class="en">Dept.</span></td><td>' + esc(d.ar) + ' <span class="en">· ' + esc(d.en) + '</span></td></tr>' +
+    '<tr><td class="k">المسمى <span class="en">Job</span></td><td>' + esc(j.ar) + ' <span class="en">· ' + esc(j.en) + ' · ' + esc(evCode(r)) + '</span></td><td class="k">القسم <span class="en">Dept.</span></td><td>' + esc(d.ar) + ' <span class="en">· ' + esc(d.en) + '</span></td></tr>' +
     '<tr><td class="k">موقع العمل <span class="en">Site</span></td><td>' + esc(r.emp.br) + '</td><td class="k">المرجع المباشر <span class="en">Reports to</span></td><td>' + esc(r.emp.rep) + '</td></tr>' +
     '<tr><td class="k">نوع التقييم <span class="en">Type</span></td><td>' + t[1] + ' <span class="en">' + t[2] + '</span></td><td class="k">الفترة / التاريخ</td><td class="num">' + esc(r.period) + ' · ' + esc(r.updated.slice(0, 10)) + '</td></tr></table>' +
     '<div class="band"><span>القسم (أ): مؤشرات الأداء الرئيسية</span><span class="en">SECTION A — KPIs · 60%</span></div>' +
@@ -1874,7 +1881,7 @@ function empRow(ar, en, v, fb) { v = v || fb || ''; return v ? '<tr><td class="k
 function jdPaper(j, emp) {
   var b = j.b, d = DEPT[emp ? empDept(emp) : j.dept] || {}, ov = b.ov || {}, ep = emp ? profileOf(emp[0]) : null;
   var o = function (k, ar) { var x = ov[k]; return x && x.length ? '<tr><td class="k">' + ar + ' <span class="en">' + k + '</span></td><td>' + esc(x[0]) + (x[1] ? ' <span class="en">/ ' + esc(x[1]) + '</span>' : '') + '</td></tr>' : ''; };
-  return '<div class="paper fit1">' + letterhead(emp ? 'الوصف الوظيفي ومؤشرات الأداء' : 'الوصف الوظيفي', emp ? 'JOB DESCRIPTION &amp; KPIs' : 'JOB DESCRIPTION', esc(j.code) + (emp ? ' · ' + esc(emp[0]) : '') + ' · v1.0') +
+  return '<div class="paper fit1">' + letterhead(emp ? 'الوصف الوظيفي ومؤشرات الأداء' : 'الوصف الوظيفي', emp ? 'JOB DESCRIPTION &amp; KPIs' : 'JOB DESCRIPTION', esc(jcode(j.code)) + (jmap(j.code) ? ' (' + esc(j.code) + ')' : '') + (emp ? ' · ' + esc(emp[0]) : '') + ' · v1.0') +
     '<table>' + (emp ? '<tr><td class="k">الموظف <span class="en">Employee</span></td><td><b>' + esc(emp[1]) + '</b> <span class="num">· ' + esc(emp[0]) + '</span></td></tr>' +
       (ep.unit || ep.title ? '<tr><td class="k">الوحدة والمنصب في الهيكل <span class="en">Unit &amp; org title</span></td><td>' + esc([deptName(empDept(emp)), ep.unit, ep.title].filter(Boolean).join(' — ')) + '</td></tr>' : '') +
       '' : '') + '<tr><td class="k">المسمى <span class="en">Title</span></td><td><b>' + esc(j.ar) + '</b> <span class="en">· ' + esc(j.en) + '</span></td></tr><tr><td class="k">القسم <span class="en">Department</span></td><td>' + esc(d.ar) + ' <span class="en">· ' + esc(d.en) + '</span></td></tr>' + o('Grade', 'الدرجة') + (emp ? empRow('المرجع المباشر', 'Reports To', empMgr(emp, ep), mgrForGov((ov['Reports To'] || [])[0], govOf(emp))) + empRow('المحافظة', 'Governorate', govOf(emp), '') : o('Reports To', 'المرجع') + o('Branches', 'مواقع العمل')) + o('Employment Type', 'نوع التوظيف') + '</table>' +
@@ -2648,6 +2655,60 @@ function erpLinkBind() {
   var st = function (r) { $('#erpst').innerHTML = r.active ? '<span class="pill r3">الربط مفعّل</span> صدر المفتاح: <span class="num">' + esc(sigDate(r.issued)) + '</span>' + (r.last ? ' · آخر سحب من الـ ERP: <span class="num">' + esc(sigDate(r.last)) + '</span>' : ' · لم يسحب الـ ERP بعد') : '<span class="pill r1">لا يوجد مفتاح ربط</span>'; };
   api('erpKey', {}).then(st).catch(function (e) { $('#erpst').textContent = e.message; });
   $('#erpk').onclick = function () { var b = this; twoClick(b, 'تأكيد: المفتاح القديم يتوقف', function () { api('erpKey', { regenerate: true }).then(function (r) { st(r); $('#erpkv').innerHTML = '<div class="note warn"><div>انسخ المفتاح الآن وضعه في الـ ERP («الأداء ← الربط مع بوابة التقييم»). لن يظهر مرة أخرى.<div class="codebox" style="font-size:14px;direction:ltr;word-break:break-all">' + esc(r.key) + '</div></div></div>'; }).catch(function (e) { toast(e.message); }); }); };
+}
+
+/* ----- the ERP's job titles: link every description to the ERP title (the ERP is the only source of names and codes) */
+var TM_METHOD = { new_code: 'بالرمز الجديد', old_code: 'بالرمز القديم', name: 'بالاسم في القسم نفسه', recoded: 'رمز تغيّر في الـ ERP', saved: 'مربوط سابقاً', hr: 'قرار الموارد البشرية', new_jd: 'وصف جديد' };
+function titleMapCard() {
+  return '<div class="card" id="tmc"><div class="hd"><h2>توحيد المسميات مع الـ ERP</h2><span class="en">Job titles from the ERP</span></div><div class="bd stack">' +
+    '<div class="muted" style="font-size:12.5px">الـ ERP هو المرجع الوحيد للمسميات ورموزها. تقرأ البوابة قائمته (قراءة فقط) وتربط كل وصف وظيفي بمسماه: بالرمز الجديد، ثم بالرمز القديم LO-xxx-nn، ثم بالاسم داخل القسم نفسه. ما لا يطابق ينتظر قرارك ولا يُخمَّن. لا يُحفظ شيء قبل «اعتماد».</div>' +
+    '<div id="tmst" class="muted">…</div>' +
+    '<div class="grid"><label class="f">مفتاح قراءة الـ ERP <span class="en">ERP read key (org.read)</span><input class="inp" id="tmkey" dir="ltr" autocomplete="off" placeholder="lo_xxxxxxxx_…"></label></div>' +
+    '<div class="actions"><button class="btn sec" id="tmsave">حفظ المفتاح</button><button class="btn pri" id="tmprev">معاينة المطابقة</button></div><div class="msg" id="tmmsg"></div><div id="tmout"></div></div></div>';
+}
+function titleMapBind() {
+  var st = function (r) {
+    $('#tmst').innerHTML = (r.configured ? '<span class="pill r3">المفتاح محفوظ</span> ينتهي بـ <span class="num">' + esc(r.tail) + '</span> · ' + esc(r.by) + ' <span class="num">' + esc(sigDate(r.at)) + '</span>' : '<span class="pill r1">لا يوجد مفتاح</span> أنشئ مفتاحاً في الـ ERP («الربط»، صلاحية org.read) والصقه هنا.') +
+      (r.url ? '' : ' · <span class="pill r0">عنوان الـ ERP غير مضبوط على الخادم</span>');
+  };
+  api('erpTitlesKey', {}).then(st).catch(function (e) { $('#tmst').textContent = e.message; });
+  $('#tmsave').onclick = function () { var v = $('#tmkey').value.trim(); if (!v) return; api('erpTitlesKey', { key: v }).then(function (r) { $('#tmkey').value = ''; st(r); toast('حُفظ المفتاح'); }).catch(function (e) { errBox('#tmmsg', e); }); };
+  $('#tmprev').onclick = function () {
+    var b = this; b.disabled = true; $('#tmmsg').className = 'msg'; $('#tmmsg').textContent = 'جارٍ القراءة من الـ ERP…';
+    api('titleMapPreview', {}).then(function (p) { b.disabled = false; $('#tmmsg').textContent = ''; titleMapShow(p); }).catch(function (e) { b.disabled = false; errBox('#tmmsg', e); });
+  };
+}
+function titleMapShow(p) {
+  var sm = p.summary, byCode = {}; p.erpTitles.forEach(function (t) { byCode[t.code] = t; });
+  var label = function (t) { return esc(t.code) + ' · ' + esc(t.nameAr || t.name) + (t.dept ? ' — ' + esc(t.dept.name) : ''); };
+  var all = p.erpTitles.slice().sort(function (a, b) { return a.code < b.code ? -1 : 1; }).map(function (t) { return '<option value="' + esc(t.code) + '">' + label(t) + '</option>'; }).join('');
+  var opts = function (cands) {
+    return '<option value="">— بانتظار القرار —</option>' + ((cands || []).length ? '<optgroup label="المرشحون">' + cands.map(function (c) { return '<option value="' + esc(c) + '">' + (byCode[c] ? label(byCode[c]) : esc(c)) + '</option>'; }).join('') + '</optgroup>' : '') +
+      '<optgroup label="كل مسميات الـ ERP">' + all + '</optgroup>';
+  };
+  var name = function (code) { var t = byCode[code]; return t ? esc(t.nameAr || t.name) + (t.dept ? '<div class="muted" style="font-size:11px">' + esc(t.dept.name) + '</div>' : '') : ''; };
+  var stP = { saved: '<span class="pill r3">مربوط</span>', auto: '<span class="pill r2">مطابق تلقائياً</span>', pending: '<span class="pill r1">بانتظار قرار الموارد البشرية</span>', duplicate: '<span class="pill r0">مكرر</span>', ambiguous: '<span class="pill r0">أكثر من مرشح</span>' };
+  var order = { pending: 0, duplicate: 1, ambiguous: 1, auto: 2, saved: 3 };
+  var rows = p.rows.slice().sort(function (a, b) { return order[a.status] - order[b.status] || (a.code < b.code ? -1 : 1); });
+  $('#tmout').innerHTML = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0">' +
+    [['الأوصاف', sm.total], ['مربوطة سابقاً', sm.saved], ['مطابقة تلقائياً', sm.auto], ['بانتظار القرار', sm.pending], ['مكررة أو أكثر من مرشح', sm.duplicate], ['مسميات الـ ERP', sm.erpTitles], ['مسميات بلا وصف', sm.erpWithoutJd]]
+      .map(function (x) { return '<div class="pill" style="padding:6px 10px">' + x[0] + ': <b class="num">' + x[1] + '</b></div>'; }).join('') + '</div>' +
+    '<div class="tw"><table class="t minw"><thead><tr><th>الوصف في البوابة</th><th>الرمز القديم</th><th>الحالة</th><th>مسمى الـ ERP</th><th>الرمز الجديد</th></tr></thead><tbody>' +
+    rows.map(function (r) {
+      var decide = r.status === 'pending' || r.status === 'duplicate' || r.status === 'ambiguous';
+      return '<tr><td><b>' + esc(r.ar) + '</b><div class="en">' + esc(r.en) + '</div><div class="muted" style="font-size:11px">' + esc(r.deptName) + '</div></td><td class="num">' + esc(r.code) + '</td><td>' + stP[r.status] +
+        (r.method && !decide ? '<div class="muted" style="font-size:11px">' + (TM_METHOD[r.method] || '') + '</div>' : '') + (r.with ? '<div class="muted" style="font-size:11px">مع ' + esc(r.with.join('، ')) + '</div>' : '') + '</td>' +
+        (decide ? '<td colspan="2"><select class="inp" data-tm="' + esc(r.code) + '">' + opts(r.candidates) + '</select></td>' : '<td>' + name(r.erp) + '</td><td class="num"><b>' + esc(r.erp) + '</b></td>') + '</tr>';
+    }).join('') + '</tbody></table></div>' +
+    '<div class="actions"><button class="btn pri" id="tmapply">اعتماد الربط</button><span class="muted" style="font-size:12px">يُحفظ الربط مع اسمك والوقت. الأوصاف والتقييمات لا تُحذف ولا يتغير مفتاحها، يُضاف لها الرمز الجديد فقط.</span></div><div class="msg" id="tmamsg"></div>';
+  $('#tmapply').onclick = function () {
+    var b = this, dec = {}; $$('[data-tm]').forEach(function (x) { if (x.value) dec[x.dataset.tm] = x.value; });
+    twoClick(b, 'تأكيد الاعتماد', function () {
+      b.disabled = true;
+      api('titleMapApply', { planHash: p.hash, decisions: dec }).then(function (r) { return reloadData().then(function () { toast(r.changed ? 'رُبط ' + r.changed + ' وصفاً بمسميات الـ ERP' : 'لا تغيير: الربط محفوظ كما هو'); $('#tmprev').click(); }); })
+        .catch(function (e) { b.disabled = false; errBox('#tmamsg', e); });
+    });
+  };
 }
 
 boot();
