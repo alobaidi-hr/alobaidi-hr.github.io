@@ -3808,7 +3808,7 @@ VIEWS.dashboard = VIEWS.live;
     '.cov{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;align-items:start}',
     '.ring{display:flex;flex-direction:column;align-items:center;gap:12px;padding:6px 0}.ring svg{width:190px;height:190px}.ring .rl{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;font-size:13px;width:100%;max-width:240px}',
     '.ring .sw{width:11px;height:11px;border-radius:3px;margin-top:3px}',
-    '.ctree td,.ctree th{white-space:nowrap}.ctree td.nm{white-space:normal;min-width:180px}.ctree tr.l0 td{font-weight:700;background:var(--surface2)}.ctree tr.l0 td.nm{font-family:var(--f-head)}',
+    '.ctree tr.lt td{background:var(--accent-soft);font-weight:700;color:var(--accent)}','.ctree td,.ctree th{white-space:nowrap}.ctree td.nm{white-space:normal;min-width:180px}.ctree tr.l0 td{font-weight:700;background:var(--surface2)}.ctree tr.l0 td.nm{font-family:var(--f-head)}',
     '.ctree .ind{display:inline-block}.ctree .code{font:11px var(--f-num);color:var(--muted);margin-inline-start:6px}',
     '.pbar{position:relative;height:8px;border-radius:99px;background:var(--line);overflow:hidden;min-width:110px;display:flex}.pbar i{display:block;height:100%}.pbar .ok{background:var(--ok)}.pbar .pd{background:var(--warn)}',
     '.pct{font:600 12.5px var(--f-num);min-width:42px;display:inline-block;text-align:end}',
@@ -3857,6 +3857,7 @@ function orgRows(emps, keepEmpty) {
   return rows.filter(Boolean);
 }
 
+function orgBase(rows) { var tops = rows.filter(function (r) { return r.level === 0 && r.key !== '?'; }); return tops.length === 1 && rows.some(function (r) { return r.level === 1; }) ? 1 : 0; }
 /* ---------------------------------------------------------------- signing coverage: who has a signed JD (approved), waiting review, or nothing */
 var SIGNED = null;
 function loadSigned(force) {
@@ -3892,12 +3893,14 @@ function bindCoverage(box, id) {
       '<span></span><span class="muted">مجموع الموظفين</span><b class="num">' + emps.length + '</b></div>';
     var w = foldQ(q).split(' ').filter(Boolean);
     rowsCache = orgRows(emps, showEmpty);
+    var base = orgBase(rowsCache);
     var rows = rowsCache.filter(function (r) { return !w.length || w.every(function (x) { return foldQ(r.name + ' ' + r.code).indexOf(x) >= 0; }); });
     $('#' + id + 't', box).innerHTML = '<table class="t ctree"><thead><tr><th>القسم / الشعبة</th><th class="num">الموظفون</th><th class="num">وقّعوا</th><th class="num hm">بانتظار</th><th class="num">المتبقي</th><th>التقدّم</th><th></th></tr></thead><tbody>' +
       rows.map(function (r, i) {
         var a = 0, p = 0; r.all.forEach(function (e) { var s = covState(cov[e[0]]); if (s === 'ok') a++; else if (s === 'pd') p++; });
         var n = r.all.length, rest = n - a - p, pc = n ? Math.round(a / n * 100) : 0;
-        return '<tr class="l' + Math.min(r.level, 1) + '"><td class="nm"><span class="ind" style="width:' + (r.level * 18) + 'px"></span>' + (r.level ? '↳ ' : '') + esc(r.name) + (r.code && r.key !== '?' ? '<span class="code">' + esc(r.code) + '</span>' : '') + '</td>' +
+        var lv = Math.max(0, r.level - base);
+        return '<tr class="l' + (r.level < base ? 't' : Math.min(lv, 1)) + '"><td class="nm"><span class="ind" style="width:' + (lv * 18) + 'px"></span>' + (lv ? '↳ ' : '') + esc(r.name) + (r.code && r.key !== '?' ? '<span class="code">' + esc(r.code) + '</span>' : '') + '</td>' +
           '<td class="num">' + n + '</td><td class="num" style="color:var(--ok)"><b>' + a + '</b></td><td class="num hm" style="color:var(--warn)">' + p + '</td><td class="num"><b>' + rest + '</b></td>' +
           '<td><div style="display:flex;gap:8px;align-items:center"><div class="pbar"><i class="ok" style="width:' + (n ? a / n * 100 : 0) + '%"></i><i class="pd" style="width:' + (n ? p / n * 100 : 0) + '%"></i></div><span class="pct">' + pc + '%</span></div></td>' +
           '<td><div class="cact"><button class="btn sec" data-cd="' + i + '" title="الوثائق الموقّعة في هذا القسم"' + (a + p ? '' : ' disabled') + '>الوثائق</button><button class="btn ghost" data-cn="' + i + '" title="من لم يوقّع"' + (rest ? '' : ' disabled') + '>المتبقون</button></div></td></tr>';
@@ -3966,7 +3969,7 @@ var DASH = {
     fill: function () {
       var depts = myDepts(), emps = S.data.emps.filter(function (e) { return depts.indexOf(empDept(e)) >= 0; }), done = {};
       S.evals.forEach(function (e) { if (e.period.indexOf(String(Y)) >= 0) done[e.emp.id] = 1; });
-      var draw = function () { $('#devalp').innerHTML = orgRows(emps, false).filter(function (r) { return r.level === 0; }).map(function (r) { var n = r.all.filter(function (e) { return done[e[0]]; }).length; return '<div class="bar" style="grid-template-columns:150px minmax(0,1fr) 54px"><span>' + esc(r.name) + '</span><div class="track"><div class="fill" style="width:' + (r.all.length ? n / r.all.length * 100 : 0) + '%"></div></div><span class="num">' + n + '/' + r.all.length + '</span></div>'; }).join('') || '<div class="muted">—</div>'; };
+      var draw = function () { $('#devalp').innerHTML = (function (rs) { var b = orgBase(rs); return rs.filter(function (r) { return r.level === b || (r.key === '?'); }); })(orgRows(emps, false)).map(function (r) { var n = r.all.filter(function (e) { return done[e[0]]; }).length; return '<div class="bar" style="grid-template-columns:150px minmax(0,1fr) 54px"><span>' + esc(r.name) + '</span><div class="track"><div class="fill" style="width:' + (r.all.length ? n / r.all.length * 100 : 0) + '%"></div></div><span class="num">' + n + '/' + r.all.length + '</span></div>'; }).join('') || '<div class="muted">—</div>'; };
       draw(); loadOrg().then(function () { if ($('#devalp')) draw(); });
     } },
   quick: { ok: function () { return true; }, html: function () { return '<div class="card lwid" data-w="quick"><div class="hd"><h2>اختصارات</h2><span class="en">Quick actions</span></div><div class="bd grid" id="dquick"></div></div>'; },
