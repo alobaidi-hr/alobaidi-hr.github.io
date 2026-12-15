@@ -228,7 +228,7 @@ function renderShell() {
   var u = S.user, b = S.brand || {};
   var AUD = role() === 'auditor';
   var nav = NAV.filter(function (g) { return !g[2] || isAdmin(); }).map(function (g) {
-    var items = g[1].filter(function (n) { return !(role() === 'ops' && /^(eval|self|mine)$/.test(n[0])) && !(n[0] === 'box' && isAdmin()) && !(n[0] === 'records' && !canRecords()) && !(AUD && !/^(home|records|jd|kpi|gov|library)$/.test(n[0])); });
+    var items = g[1].filter(function (n) { return !(role() === 'ops' && /^(eval|self|mine)$/.test(n[0])) && !(n[0] === 'box' && isAdmin()) && !(n[0] === 'records' && !canRecords()) && !(AUD && !/^(home|records|jd|kpi|gov|library|data)$/.test(n[0])); });
     if (!items.length) return '';
     return (g[0] ? '<div class="grp">' + g[0] + '</div>' : '') + items.map(function (n) {
       return '<a class="nav" href="' + (n[3] || '#/' + n[0]) + '" data-r="' + n[0] + '">' + ic(n[1]) + '<span>' + n[2] + '</span>' + (n[0] === 'inbox' ? '<span class="badge" id="unread"' + (S.unread ? '' : ' hidden') + '>' + S.unread + '</span>' : '') + (n[0] === 'box' ? '<span class="badge" id="boxc"' + (S.boxUnread ? '' : ' hidden') + '>' + (S.boxUnread || 0) + '</span>' : '') + (n[0] === 'mine' ? '<span class="badge" id="minec">' + S.evals.length + '</span>' : '') + (n[0] === 'signed' && isAdmin() ? '<span class="badge" id="sgc"' + (S.data.signedPending ? '' : ' hidden') + '>' + (S.data.signedPending || 0) + '</span>' : '') + '</a>';
@@ -285,8 +285,7 @@ function route() {
   var r = parts[0] || 'home', arg = parts[1] ? decodeURIComponent(parts[1]) : '';
   var adminOnly = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
   if (adminOnly.indexOf(r) >= 0 && !isAdmin()) r = 'home';
-  if (role() === 'auditor' && !/^(home|records|jd|kpi|gov|library)$/.test(r)) r = 'records';
-  if (r === 'home' && role() === 'auditor') r = 'records';
+  if (role() === 'auditor' && !/^(home|records|jd|kpi|gov|library|data)$/.test(r)) r = 'records';
   $$('.nav').forEach(function (a) { a.classList.toggle('on', a.dataset.r === r); });
   document.body.classList.remove('navopen'); closeModal();
   var v = $('#view'); v.onclick = null; v.scrollTop = 0; window.scrollTo(0, 0);
@@ -2707,6 +2706,768 @@ function titleMapShow(p) {
       b.disabled = true;
       api('titleMapApply', { planHash: p.hash, decisions: dec }).then(function (r) { return reloadData().then(function () { toast(r.changed ? 'رُبط ' + r.changed + ' وصفاً بمسميات الـ ERP' : 'لا تغيير: الربط محفوظ كما هو'); $('#tmprev').click(); }); })
         .catch(function (e) { b.disabled = false; errBox('#tmamsg', e); });
+    });
+  };
+}
+
+/* ================================================================ 3.11: icon launcher, app tabs, search, page tools, data centre
+   The side menu is gone: the home screen is a grid of app icons; each app keeps its screens as tabs in the bar under the header.
+   Every screen gets a filter box and a download menu (Excel / Word / PDF); the data centre exports and imports whole datasets. */
+(function () {
+  var st = document.createElement('style');
+  st.textContent = [
+    '.shell{display:block!important;min-height:calc(100% - 56px)}.side,.scrim,.menu-toggle{display:none!important}',
+    '.view{margin-inline:auto;max-width:1320px}',
+    '.appbar{position:sticky;top:calc(env(safe-area-inset-top,0px) + 56px);z-index:30;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:6px 16px;min-height:48px;flex-wrap:wrap}',
+    '.appbar .aname{display:flex;align-items:center;gap:8px;font-family:var(--f-head);font-weight:700;font-size:15px;color:var(--ink);text-decoration:none;white-space:nowrap}',
+    '.appbar .aname .ai{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--c1),var(--c2))}.appbar .aname .ai svg{width:15px;height:15px}',
+    '.appbar .tabs{border:0;margin:0;padding:0;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;flex:1 1 auto;min-width:0}.tabs::-webkit-scrollbar{display:none}',
+    '.tabs a{display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:7px;color:var(--muted);text-decoration:none;white-space:nowrap;font-size:13.5px;font-weight:500}',
+    '.tabs a:hover{background:var(--surface2);color:var(--ink)}.tabs a.on{background:var(--accent-soft);color:var(--accent);font-weight:700}',
+    '.tabs .badge{position:static;margin-inline-start:2px}',
+    '.ptools{display:flex;align-items:center;gap:6px;margin-inline-start:auto}',
+    '.ptools .pf{position:relative}.ptools .pf input{width:190px;padding-inline-start:30px;height:34px}.ptools .pf svg{position:absolute;inset-inline-start:9px;top:9px;width:16px;height:16px;color:var(--muted);pointer-events:none}',
+    '.ptools .pfn{font-size:12px;color:var(--muted);white-space:nowrap}',
+    '.dlm{position:relative}.dlm .menu{position:absolute;inset-inline-end:0;top:calc(100% + 4px);background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.14);padding:6px;min-width:220px;z-index:60}',
+    '.dlm .menu button{display:flex;gap:8px;align-items:center;width:100%;text-align:start;background:none;border:0;padding:9px 10px;border-radius:7px;font:inherit;color:var(--ink);cursor:pointer}.dlm .menu button:hover{background:var(--surface2)}.dlm .menu svg{width:16px;height:16px;color:var(--accent)}',
+    '.dlm .menu .mh{font-size:11.5px;color:var(--muted);padding:6px 10px 2px}',
+    '.top .gbtn{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:var(--brand-ink);border-radius:9px;height:36px;padding:0 10px;cursor:pointer;font:inherit;font-size:13px}',
+    '.top .gbtn svg{width:18px;height:18px}.top .gbtn:hover{background:rgba(255,255,255,.16)}',
+    '.top .gsearch{flex:0 1 320px;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.75);border-radius:9px;height:36px;padding:0 10px;cursor:pointer;font:inherit;font-size:13px;margin-inline-start:12px}',
+    '.top .gsearch svg{width:16px;height:16px}.top .gsearch kbd{margin-inline-start:auto;font:11px var(--f-num);opacity:.7}',
+    '.launch{padding:10px 0 4px}.launch h1{font-family:var(--f-head);font-size:22px;margin:4px 0 2px}.launch .sub{color:var(--muted);margin-bottom:18px}',
+    '.agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:14px}',
+    '.atile{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:14px;background:var(--surface);border:1px solid var(--line);text-decoration:none;color:var(--ink);position:relative;transition:transform .15s,box-shadow .15s,border-color .15s;min-height:112px}',
+    '.atile:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(20,16,24,.12);border-color:var(--line2)}',
+    '.atile .th{display:flex;align-items:center;gap:12px}.atile .th b{font-size:15px;font-family:var(--f-head);line-height:1.35}',
+    '.atile .ai{flex:none;width:52px;height:52px;border-radius:13px;display:grid;place-items:center;color:#fff;background:linear-gradient(160deg,var(--c1),var(--c2));box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(0,0,0,.12),0 6px 14px color-mix(in srgb,var(--c2) 30%,transparent)}',
+    '.atile .ai svg{width:26px;height:26px;stroke-width:1.7}',
+    '.atile .sm{font-size:12.5px;color:var(--muted);line-height:1.6}.atile .badge{position:absolute;top:10px;inset-inline-end:10px}',
+    '.vfoot{max-width:1320px;margin:28px auto 0;padding:14px 24px 26px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}',
+    '.vfoot .vg{display:flex;align-items:center;gap:10px}.vpill{border:1px solid var(--line2);border-radius:99px;padding:3px 11px;font-weight:700;color:var(--ink);background:var(--surface2);white-space:nowrap}',
+    '.hsep{margin:26px 0 12px;font-family:var(--f-head);font-size:15px;color:var(--muted)}',
+    '.pal{width:min(680px,94vw);max-height:80vh;display:flex;flex-direction:column;background:var(--surface);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3)}',
+    '.pal .pin{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}.pal .pin input{flex:1;border:0;background:none;font:inherit;font-size:16px;color:var(--ink);outline:none}.pal .pin svg{width:18px;height:18px;color:var(--muted)}',
+    '.pal .chips{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--line)}',
+    '.chip{border:1px solid var(--line2);background:var(--surface);color:var(--ink);border-radius:99px;padding:4px 11px;font:inherit;font-size:12.5px;cursor:pointer}.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}',
+    '.pal .res{overflow:auto;padding:6px}.pal .gh{font-size:11.5px;color:var(--muted);padding:8px 10px 4px}',
+    '.pal .it{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:8px;cursor:pointer;color:var(--ink);text-decoration:none}.pal .it.on,.pal .it:hover{background:var(--accent-soft)}',
+    '.pal .it svg{width:16px;height:16px;color:var(--accent);flex:none}.pal .it .m{font-size:12px;color:var(--muted);margin-inline-start:auto;white-space:nowrap}',
+    '.dc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}',
+    '.dcard{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:14px;display:flex;flex-direction:column;gap:8px;cursor:pointer;text-align:start;font:inherit;color:var(--ink)}',
+    '.dcard[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}.dcard b{font-family:var(--f-head)}.dcard .n{font:600 20px var(--f-num);color:var(--accent)}.dcard .d{font-size:12px;color:var(--muted)}',
+    '.fbar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0}.fbar .f{min-width:160px;flex:0 1 200px}',
+    '.dtab{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:10px}.dtab table{margin:0}.dtab thead th{position:sticky;top:0;z-index:1;cursor:pointer;white-space:nowrap}',
+    '.dtab td{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.chg{background:var(--warn-soft)}.chg-new{background:var(--ok-soft)}.chg-err{background:color-mix(in srgb,var(--bad) 12%,var(--surface))}',
+    '.diff{font-size:12px}.diff del{color:var(--bad)}.diff ins{color:var(--ok);text-decoration:none;font-weight:600}',
+    'tr.pf-hide,.pf-hide{display:none!important}',
+    '@media (max-width:760px){.appbar{padding:6px 10px}.ptools{width:100%;margin:0}.ptools .pf{flex:1}.ptools .pf input{width:100%}.top .gsearch span,.top .gsearch kbd,.top .gbtn span{display:none}.top .gsearch{flex:0 0 auto;margin:0}',
+    '.agrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.atile{padding:12px;min-height:0;gap:8px}.atile .th{gap:9px}.atile .ai{width:42px;height:42px;border-radius:11px}.atile .ai svg{width:22px;height:22px}.atile .th b{font-size:13px}.atile .sm{font-size:11.5px}.vfoot{padding:14px 16px 90px}}'
+  ].join('\n');
+  document.head.appendChild(st);
+})();
+
+ICON.grid = 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z';
+ICON.search = 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3';
+ICON.data = 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6';
+ICON.xls = 'M6 3h9l5 5v13H6zM14 3v6h6M9 12l5 6M14 12l-5 6';
+ICON.word = 'M6 3h9l5 5v13H6zM14 3v6h6M8.5 12l1.5 6 2-4.5 2 4.5 1.5-6';
+ICON.upl = 'M12 16V4M7 9l5-5 5 5M4 20h16';
+ICON.filter = 'M4 5h16l-6 8v6l-4-2v-4z';
+
+/* ---------------------------------------------------------------- apps (the side menu, regrouped as icons) */
+var APPS = [
+  { id: 'ref', icon: 'jd', ar: 'المرجع الوظيفي', en: 'Job reference', c: ['#E15532', '#B53A1D'], sm: 'الأوصاف ومؤشرات الأداء والصلاحيات',
+    tabs: [['jd', 'jd', 'الأوصاف الوظيفية'], ['kpi', 'kpi', 'مكتبة المؤشرات'], ['gov', 'gov', 'مصفوفة الصلاحيات'], ['signed', 'up', 'الموقّعة']] },
+  { id: 'people', icon: 'emp', ar: 'الموظفون والهيكل', en: 'People & structure', c: ['#2D7FC1', '#1E4F86'], sm: 'ملفات الموظفين والهيكل التنظيمي',
+    tabs: [['emp', 'emp', 'الموظفون'], ['org', 'users', 'الهيكل التنظيمي']] },
+  { id: 'perf', icon: 'eval', ar: 'تقييم الأداء', en: 'Performance', c: ['#1E9E6A', '#14694A'], sm: 'التقييم والتقييم الذاتي والاعتمادات',
+    tabs: [['box', 'inbox', 'الوارد'], ['eval', 'eval', 'تقييم موظف'], ['self', 'selfi', 'التقييم الذاتي'], ['mine', 'mine', 'تقييماتي'], ['approvals', 'check', 'الاعتمادات']] },
+  { id: 'rec', icon: 'archive', ar: 'الموافقات الرسمية', en: 'Official records', c: ['#7A5BC2', '#4E3787'], sm: 'السجل الرسمي المعتمد',
+    tabs: [['records', 'archive', 'الموافقات الرسمية المعتمدة']] },
+  { id: 'data', icon: 'data', ar: 'مركز البيانات', en: 'Data centre', c: ['#0F8C7E', '#0B5E55'], sm: 'تنزيل ورفع Excel وWord وPDF والفلترة',
+    tabs: [['data', 'data', 'التنزيل والرفع']] },
+  { id: 'lib', icon: 'book', ar: 'المكتبة التعليمية', en: 'Learning library', c: ['#C98A12', '#8E5F07'], sm: 'المواد والدورات',
+    tabs: [['library', 'book', 'المكتبة التعليمية']] },
+  { id: 'results', icon: 'inbox', ar: 'النتائج والأرشيف', en: 'Results & archive', c: ['#3B4A63', '#222C3D'], sm: 'صندوق النتائج والأرشيف والسلة', admin: true,
+    tabs: [['inbox', 'inbox', 'صندوق النتائج'], ['archive', 'archive', 'الأرشيف الشامل'], ['trash', 'trash', 'سلة المحذوفات']] },
+  { id: 'admin', icon: 'users', ar: 'المستخدمون والسجل', en: 'Users & activity', c: ['#B4233C', '#7E1427'], sm: 'الحسابات والأقسام وسجل الدخول', admin: true,
+    tabs: [['users', 'users', 'المستخدمون والأقسام'], ['activity', 'act', 'سجل الدخول والزيارات']] },
+  { id: 'law', icon: 'law', ar: 'الامتثال القانوني', en: 'Legal compliance', c: ['#5E6B2E', '#3D461C'], sm: 'قانون العمل والفجوات', admin: true,
+    tabs: [['law', 'law', 'الامتثال القانوني']] },
+  { id: 'set', icon: 'set', ar: 'الإعدادات', en: 'Settings', c: ['#55505C', '#2E2A33'], sm: 'المعايير والتواقيع والربط', admin: true,
+    tabs: [['settings', 'set', 'الإعدادات']] },
+  { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
+];
+var APP_VERSION = '3.11.0';
+var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
+var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data)$/;
+function routeOk(r) {
+  if (ADMIN_ONLY.indexOf(r) >= 0 && !isAdmin()) return false;
+  if (role() === 'auditor' && !AUDITOR_OK.test(r)) return false;
+  if (role() === 'ops' && /^(eval|self|mine)$/.test(r)) return false;
+  if (r === 'box' && isAdmin()) return false;
+  if (r === 'records' && !canRecords()) return false;
+  return true;
+}
+function myApps() {
+  return APPS.map(function (a) { return Object.assign({}, a, { tabs: a.tabs.filter(function (t) { return routeOk(t[0]); }) }); })
+    .filter(function (a) { return (!a.admin || isAdmin()) && (a.href ? role() !== 'auditor' : a.tabs.length); });
+}
+function appOf(r) { var l = myApps(); for (var i = 0; i < l.length; i++) for (var k = 0; k < l[i].tabs.length; k++) if (l[i].tabs[k][0] === r) return l[i]; return null; }
+function appIcon(a) { return '<span class="ai" style="--c1:' + a.c[0] + ';--c2:' + a.c[1] + '">' + ic(a.icon) + '</span>'; }
+function tabBadge(r) {
+  if (r === 'inbox') return '<span class="badge" id="unread"' + (S.unread ? '' : ' hidden') + '>' + (S.unread || 0) + '</span>';
+  if (r === 'box') return '<span class="badge" id="boxc"' + (S.boxUnread ? '' : ' hidden') + '>' + (S.boxUnread || 0) + '</span>';
+  if (r === 'mine') return '<span class="badge" id="minec" style="background:var(--surface2);color:var(--muted)">' + S.evals.length + '</span>';
+  return '';
+}
+function appBadge(a) {
+  var n = 0; a.tabs.forEach(function (t) { if (t[0] === 'inbox') n += S.unread || 0; if (t[0] === 'box') n += S.boxUnread || 0; });
+  return n ? '<span class="badge">' + n + '</span>' : '';
+}
+
+function renderShell() {
+  var u = S.user, b = S.brand || {};
+  $('#app').innerHTML =
+    '<header class="top"><button class="gbtn" id="gapps" title="التطبيقات · Apps" aria-label="التطبيقات">' + ic('grid') + '<span>التطبيقات</span></button>' +
+    '<img class="shield" src="' + esc(shieldSrc()) + '" alt=""><div class="co"><b>' + esc(b.company_ar || 'شركة الليث العبيدي') + '</b><span>' + esc(b.system_title || 'HR — Job Descriptions, KPIs & Performance') + '</span></div>' +
+    '<button class="gsearch" id="gsrch" aria-label="بحث في كل النظام">' + ic('search') + '<span>ابحث في كل النظام…</span><kbd>Ctrl K</kbd></button><div class="grow"></div>' +
+    '<button class="userchip" id="uc" aria-haspopup="true"><span class="nm">' + esc(u.name) + '</span><span class="avatar">' + esc((u.name || '?').trim().charAt(0).toUpperCase()) + '</span></button></header>' +
+    '<div class="dropdown" id="dd" hidden><div><b>' + esc(u.name) + '</b><div class="muted" style="font-size:12px;direction:ltr;text-align:end">' + esc(u.email) + '</div><div style="font-size:12px">' + (isAdmin() ? 'مدير النظام · Administrator' : u.depts === 'ALL' ? (ROLE_AR[u.role] || '') : 'مدير قسم: ' + esc(u.depts.map(deptName).join('، '))) + '</div></div>' +
+    '<div class="lbl">ألوان النظام · Colour theme</div><div class="swatches">' + SKINS.map(function (s) { return '<button class="sw" data-skin="' + s[0] + '" title="' + s[1] + '" aria-label="' + s[1] + '"><span style="background:' + s[2] + '"></span><span style="background:' + s[3] + '"></span></button>'; }).join('') + '</div>' +
+    '<div class="lbl">الوضع · Mode</div><div class="actions"><button class="btn sec sm" data-mode="light">فاتح</button><button class="btn sec sm" data-mode="dark">داكن</button></div>' +
+    '<button class="dd-btn" id="msig">توقيعي الإلكتروني</button><button class="dd-btn" id="cpw">تغيير كلمة المرور</button><button class="dd-btn" id="lo">تسجيل الخروج · Sign out</button></div>' +
+    '<div class="appbar" id="appbar" hidden></div>' +
+    '<div class="shell"><main class="view" id="view" tabindex="-1"></main></div><div id="modalRoot"></div>' +
+    '<footer class="vfoot"><div>بناء وتطوير: السيد أوس فراس الشلال — مدير دائرة الموارد البشرية — العراق<br><span dir="ltr">Built &amp; developed by Mr. Aws Firas Al-Shalal — HR Manager, Iraq</span></div>' +
+    '<div class="vg"><span>' + esc(b.company_ar || 'شركة الليث العبيدي') + ' — نظام الأوصاف الوظيفية وتقييم الأداء</span><span class="vpill" title="Version ' + APP_VERSION + '">إصدار ' + APP_VERSION + '</span></div></footer>';
+  $('#gapps').onclick = function () { location.hash = '#/home'; };
+  $('#gsrch').onclick = function () { searchPalette(); };
+  $('#uc').onclick = function (e) { e.stopPropagation(); $('#dd').hidden = !$('#dd').hidden; markSkin(); };
+  document.addEventListener('click', function (e) {
+    var dd = $('#dd'); if (dd && !dd.hidden && !dd.contains(e.target)) dd.hidden = true;
+    var m = $('#dlmenu'); if (m && !m.hidden && !e.target.closest('.dlm')) m.hidden = true;
+  });
+  $('#dd').addEventListener('click', function (e) {
+    var s = e.target.closest('[data-skin]'); if (s) { setSkin(s.dataset.skin); markSkin(); }
+    var m = e.target.closest('[data-mode]'); if (m) setTheme(m.dataset.mode);
+  });
+  $('#lo').onclick = function () { logout(false); };
+  if (window.LO_API) { $('#lo').hidden = true; $('#cpw').hidden = true; }
+  $('#cpw').onclick = function () { $('#dd').hidden = true; changePasswordModal(); };
+  $('#msig').onclick = function () { $('#dd').hidden = true; mySigModal(); };
+}
+document.addEventListener('keydown', function (e) {
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K') && S.user && $('#view')) { e.preventDefault(); searchPalette(); }
+});
+
+/* the bar under the header: app name, its screens as tabs, and the page tools */
+function appbarSync(r) {
+  var bar = $('#appbar'); if (!bar) return;
+  var a = appOf(r);
+  if (r === 'home' || !a) { bar.hidden = true; return; }
+  bar.hidden = false;
+  bar.innerHTML = '<a class="aname" href="#/home" title="كل التطبيقات">' + appIcon(a) + '<span>' + a.ar + '</span></a>' +
+    '<nav class="tabs" aria-label="' + a.ar + '">' + (a.tabs.length > 1 ? a.tabs.map(function (t) { return '<a href="#/' + t[0] + '" data-r="' + t[0] + '"' + (t[0] === r ? ' class="on" aria-current="page"' : '') + '>' + ic(t[1]) + t[2] + tabBadge(t[0]) + '</a>'; }).join('') : '') + '</nav>' +
+    '<div class="ptools"><label class="pf">' + ic('filter') + '<input class="inp" id="pfq" type="search" placeholder="فلترة هذه الصفحة…" aria-label="فلترة هذه الصفحة"></label><span class="pfn" id="pfn"></span>' +
+    '<div class="dlm"><button class="btn sec sm" id="dlb" aria-haspopup="true">' + ic('dl') + 'تنزيل</button><div class="menu" id="dlmenu" hidden>' +
+    '<div class="mh">ما يظهر في هذه الصفحة (بعد الفلترة)</div>' +
+    '<button data-dl="xlsx">' + ic('xls') + 'Excel</button><button data-dl="docx">' + ic('word') + 'Word</button><button data-dl="pdf">' + ic('print') + 'طباعة / PDF</button>' +
+    '<div class="mh">بيانات كاملة</div><button data-dl="dc">' + ic('data') + 'مركز البيانات (تنزيل ورفع)</button></div></div></div>';
+  var q = $('#pfq');
+  q.oninput = function () { pageFilter(q.value); };
+  $('#dlb').onclick = function (e) { e.stopPropagation(); $('#dlmenu').hidden = !$('#dlmenu').hidden; };
+  $('#dlmenu').onclick = function (e) {
+    var b = e.target.closest('[data-dl]'); if (!b) return; $('#dlmenu').hidden = true;
+    if (b.dataset.dl === 'dc') { location.hash = '#/data'; return; }
+    pageExport(b.dataset.dl, a.ar + ' — ' + ((a.tabs.filter(function (t) { return t[0] === r; })[0] || [])[2] || ''));
+  };
+  if (r === 'data') $('.ptools', bar).hidden = true;
+}
+var _route0 = route;
+route = function () {
+  if (!S.user) return;
+  _route0();
+  var r = ((location.hash || '#/home').slice(2).split('?')[0].split('/')[0]) || 'home';
+  if (!routeOk(r) || !VIEWS[r]) r = role() === 'auditor' ? 'records' : 'home';
+  appbarSync(r);
+};
+window.removeEventListener('hashchange', _route0);
+window.addEventListener('hashchange', route);
+
+/* ---------------------------------------------------------------- page filter: rows, cards and list items in the open screen */
+var PF_ITEMS = 'tbody tr, .jdcard, .ebtn, .srow, .qrow, .lib-item, .rcard';
+function pageFilter(q) {
+  var v = $('#view'), words = foldQ(q).split(' ').filter(Boolean), shown = 0, all = 0;
+  $$(PF_ITEMS, v).forEach(function (el) {
+    if (el.closest('.paper') || el.closest('#modalRoot')) return;
+    all++; var ok = !words.length || words.every(function (w) { return foldQ(el.textContent).indexOf(w) >= 0; });
+    el.classList.toggle('pf-hide', !ok); if (ok) shown++;
+  });
+  var n = $('#pfn'); if (n) n.textContent = words.length ? shown + ' / ' + all : '';
+}
+function foldQ(t) {
+  return String(t == null ? '' : t).replace(/[ً-ٰٟـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+    .replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).toLowerCase().replace(/\s+/g, ' ').trim();
+}
+/* after any screen re-renders, keep the filter that is typed */
+(function () {
+  var mo = new MutationObserver(function () { var q = $('#pfq'); if (q && q.value) pageFilter(q.value); });
+  var hook = setInterval(function () { var v = $('#view'); if (v) { mo.observe(v, { childList: true, subtree: true }); clearInterval(hook); } }, 300);
+})();
+
+/* what a screen shows, as sheets: each visible table, or else the list cards */
+function pageSheets() {
+  var v = $('#view'), out = [];
+  $$('table', v).forEach(function (t, i) {
+    if (t.closest('.paper') || t.closest('.pf-hide') || t.closest('[hidden]')) return;
+    var head = [], rows = [];
+    var hr = t.tHead && t.tHead.rows[0];
+    if (hr) head = Array.prototype.map.call(hr.cells, function (c) { return cellText(c); });
+    var trs = t.tBodies.length ? Array.prototype.concat.apply([], Array.prototype.map.call(t.tBodies, function (b) { return Array.prototype.slice.call(b.rows); })) : Array.prototype.slice.call(t.rows, hr ? 1 : 0);
+    trs.forEach(function (tr) { if (tr.classList.contains('pf-hide')) return; rows.push(Array.prototype.map.call(tr.cells, function (c) { return cellText(c); })); });
+    if (!rows.length) return;
+    var title = '', p = t.closest('.card'); var h = p && $('.hd h2,.hd h3', p);
+    var prev = t.closest('.tw') ? t.closest('.tw').previousElementSibling : null;
+    title = (h && h.textContent) || (prev && /depthd|secthd/.test(prev.className) && prev.textContent) || ('جدول ' + (out.length + 1));
+    out.push({ name: title, head: head.length ? head : rows[0].map(function (x, k) { return 'عمود ' + (k + 1); }), rows: rows });
+  });
+  if (!out.length) {
+    var cards = $$('.jdcard, .ebtn, .srow, .qrow, .rcard', v).filter(function (c) { return !c.classList.contains('pf-hide'); });
+    if (cards.length) out.push({ name: 'القائمة', head: ['العنصر', 'التفاصيل'], rows: cards.map(function (c) { var f = c.firstElementChild; var a = f ? f.textContent.trim() : ''; return [a, c.textContent.replace(a, '').replace(/\s+/g, ' ').trim()]; }) });
+  }
+  return out;
+}
+function cellText(c) {
+  var x = c.cloneNode(true); $$('button,select,input,svg,.badge', x).forEach(function (b) { if (b.tagName === 'INPUT' || b.tagName === 'SELECT') b.replaceWith(document.createTextNode(b.value || '')); else b.remove(); });
+  $$('div,br,p,li', x).forEach(function (d) { d.insertAdjacentText('beforebegin', ' · '); });
+  return x.textContent.replace(/\s+/g, ' ').replace(/^ · | · $/g, '').trim();
+}
+function pageExport(kind, title) {
+  var sheets = pageSheets();
+  if (!sheets.length) { toast('لا يوجد جدول أو قائمة في هذه الصفحة لتنزيلها'); return; }
+  var base = 'L-O_' + (title.replace(/[^؀-ۿA-Za-z0-9]+/g, '_').slice(0, 50)) + '_' + new Date().toISOString().slice(0, 10);
+  exportSheets(kind, title, sheets, base);
+  logView('export', kind + ' ' + title.slice(0, 60));
+}
+function exportSheets(kind, title, sheets, base) {
+  if (kind === 'xlsx') { XL.save(sheets, base + '.xlsx'); toast('تم تنزيل ملف Excel'); }
+  else if (kind === 'csv') { var s = sheets[0]; saveFile(base + '.csv', '﻿' + [s.head].concat(s.rows).map(function (r) { return r.map(csvQ).join(','); }).join('\r\n'), 'text/csv;charset=utf-8'); }
+  else if (kind === 'docx') sheetsDOCX(title, sheets, base + '.docx');
+  else if (kind === 'pdf') printPapers(sheets.map(function (s, i) {
+    return '<div class="paper">' + letterhead(i ? s.name : title, s.name, '') + '<table class="t" style="font-size:10.5px"><thead><tr>' + s.head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      s.rows.map(function (r) { return '<tr>' + r.map(function (x) { return '<td>' + esc(x) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+  }));
+}
+function csvQ(v) { v = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }
+function saveFile(name, data, type) {
+  if (window.LO_SAVE && typeof data === 'string') return window.LO_SAVE(name, data);
+  saveBlob(data instanceof Blob ? data : new Blob([data], { type: type || 'application/octet-stream' }), name);
+}
+function sheetsDOCX(title, sheets, name) {
+  toast('جارٍ إنشاء ملف Word…');
+  return loadScript(VENDOR + 'docx.min.js').then(function () {
+    var D = window.docx, F = 'Arial', LINE = 'D9D2CC', SOFT = 'F6F1EC';
+    var run = function (x, o) { o = o || {}; return new D.TextRun({ text: String(x == null ? '' : x), font: F, size: o.size || 16, bold: !!o.b, color: o.c || '231D2B', rightToLeft: true }); };
+    var P = function (x, o) { o = o || {}; return new D.Paragraph({ bidirectional: true, spacing: { before: o.sb || 0, after: o.sa || 0 }, children: [run(x, o)] }); };
+    var bd = { style: D.BorderStyle.SINGLE, size: 4, color: LINE }, borders = { top: bd, bottom: bd, left: bd, right: bd };
+    var body = [P(title, { b: true, size: 30, sa: 80, c: 'E15532' }), P('شركة الليث العبيدي — ' + new Date().toISOString().slice(0, 10) + ' — ' + S.user.name, { size: 16, sa: 160, c: '6B6470' })];
+    sheets.forEach(function (s) {
+      body.push(P(s.name + ' (' + s.rows.length + ')', { b: true, size: 22, sb: 160, sa: 80 }));
+      body.push(new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE },
+        rows: [s.head].concat(s.rows).map(function (r, ri) {
+          return new D.TableRow({ tableHeader: ri === 0, cantSplit: true, children: r.map(function (x) { return new D.TableCell({ borders: borders, shading: ri === 0 ? { fill: SOFT, type: D.ShadingType.CLEAR, color: 'auto' } : undefined, children: [P(x, { b: ri === 0, size: 15 })] }); }) });
+        }) }));
+    });
+    var wide = sheets.some(function (s) { return s.head.length > 6; });
+    var doc = new D.Document({ sections: [{ properties: { page: { size: wide ? { orientation: D.PageOrientation.LANDSCAPE } : {}, margin: { top: 700, bottom: 700, left: 600, right: 600 } } }, children: body }] });
+    return D.Packer.toBlob(doc);
+  }).then(function (blob) { saveBlob(blob, name); toast('تم تنزيل ملف Word'); }).catch(function (e) { toast(e.message || 'تعذّر إنشاء ملف Word'); });
+}
+
+/* ---------------------------------------------------------------- home: the app icons */
+var _home0 = VIEWS.home;
+VIEWS.home = function (v) {
+  var apps = myApps();
+  var html = '<div class="launch"><h1>مرحباً، ' + esc(S.user.name) + '</h1><div class="sub">اختر تطبيقاً · Choose an app — أو ابحث في كل النظام بـ <kbd>Ctrl K</kbd></div><div class="agrid">' +
+    apps.map(function (a) {
+      var href = a.href || '#/' + a.tabs[0][0];
+      return '<a class="atile" href="' + href + '" title="' + a.en + '"' + (a.href ? ' target="_blank" rel="noopener"' : '') + '>' + appBadge(a) + '<span class="th">' + appIcon(a) + '<b>' + a.ar + '</b></span><span class="sm">' + a.sm + '</span></a>';
+    }).join('') + '</div><div class="hsep">لوحتي · My dashboard</div></div><div id="homeDash"></div>';
+  v.innerHTML = html;
+  if (role() === 'auditor') { $('#homeDash').remove(); $('.hsep', v).remove(); } else _home0($('#homeDash'));
+  var hd = $('#homeDash .pagehead'); if (hd) hd.remove();
+};
+
+/* ---------------------------------------------------------------- search everything (Ctrl K) */
+var SR_CATS = [['all', 'الكل'], ['screen', 'الشاشات'], ['emp', 'الموظفون'], ['jd', 'الأوصاف الوظيفية'], ['kpi', 'مؤشرات الأداء'], ['dept', 'الأقسام'], ['eval', 'تقييماتي']];
+function searchIndex() {
+  var out = [];
+  myApps().forEach(function (a) { a.tabs.forEach(function (t) { out.push({ c: 'screen', ic: t[1], t: t[2], m: a.ar, href: '#/' + t[0] }); }); });
+  out.push({ c: 'screen', ic: 'data', t: 'مركز البيانات — تنزيل ورفع Excel', m: 'مركز البيانات', href: '#/data' });
+  if (role() !== 'auditor') S.data.emps.forEach(function (e) { var p = profileOf(e[0]), j = JOB[e[2]] || {}; out.push({ c: 'emp', ic: 'emp', t: e[1], m: (p.empno || e[0]) + ' · ' + (p.title || j.ar || '') + ' · ' + deptName(empDept(e)), x: e[0] + ' ' + (p.empno || '') + ' ' + (e[4] || '') + ' ' + (e[3] || ''), href: '#/emp/' + encodeURIComponent(e[0]) }); });
+  S.data.jobs.forEach(function (j) {
+    out.push({ c: 'jd', ic: 'jd', t: (j.ar || '') + (j.en ? ' · ' + j.en : ''), m: jcode(j.code) + ' · ' + deptName(j.dept), x: j.code + ' ' + jcode(j.code), href: '#/jd/' + encodeURIComponent(j.code) });
+    j.b.kpis.forEach(function (k) { out.push({ c: 'kpi', ic: 'kpi', t: k.ar || k.en, m: (j.ar || j.en) + ' · ' + k.w + '%', x: k.en + ' ' + j.code, href: '#/jd/' + encodeURIComponent(j.code) }); });
+  });
+  S.data.depts.forEach(function (d) { out.push({ c: 'dept', ic: 'users', t: d.ar + (d.en ? ' · ' + d.en : ''), m: 'قسم ' + d.no, href: '#/data?ds=emps&dept=' + d.no }); });
+  (S.evals || []).forEach(function (e) { out.push({ c: 'eval', ic: 'mine', t: e.emp.name, m: e.period + ' · ' + (RATES[e.r] ? RATES[e.r][0] : '') + ' · ' + e.F, href: '#/mine' }); });
+  out.forEach(function (o) { o.k = foldQ(o.t + ' ' + o.m + ' ' + (o.x || '')); });
+  return out;
+}
+function searchPalette() {
+  if ($('#pal')) return;
+  var idx = searchIndex(), cat = 'all', sel = 0, list = [];
+  var m = modal('<div class="pal" id="pal" role="dialog" aria-label="بحث"><div class="pin">' + ic('search') + '<input id="palq" placeholder="ابحث عن موظف، وصف وظيفي، مؤشر، قسم أو شاشة…" autocomplete="off"><kbd style="font:11px var(--f-num);color:var(--muted)">Esc</kbd></div>' +
+    '<div class="chips">' + SR_CATS.map(function (c) { return '<button class="chip" data-cat="' + c[0] + '" aria-pressed="' + (c[0] === 'all') + '">' + c[1] + '</button>'; }).join('') + '</div><div class="res" id="palr"></div></div>');
+  m.style.alignItems = 'flex-start'; m.style.paddingTop = '8vh';
+  var q = $('#palq');
+  var draw = function () {
+    var w = foldQ(q.value).split(' ').filter(Boolean);
+    list = idx.filter(function (o) { return (cat === 'all' || o.c === cat) && w.every(function (x) { return o.k.indexOf(x) >= 0; }); });
+    if (!w.length && cat === 'all') list = list.filter(function (o) { return o.c === 'screen'; });
+    var ord = {}; SR_CATS.forEach(function (c, i) { ord[c[0]] = i; }); list = list.map(function (o, i) { return [o, i]; }).sort(function (a, b) { return ord[a[0].c] - ord[b[0].c] || a[1] - b[1]; }).map(function (x) { return x[0]; });
+    list = list.slice(0, 80); if (sel >= list.length) sel = 0;
+    var g = '', html = '';
+    list.forEach(function (o, i) {
+      if (o.c !== g) { g = o.c; html += '<div class="gh">' + (SR_CATS.filter(function (c) { return c[0] === g; })[0] || [0, ''])[1] + '</div>'; }
+      html += '<a class="it' + (i === sel ? ' on' : '') + '" href="' + o.href + '" data-i="' + i + '">' + ic(o.ic) + '<span>' + esc(o.t) + '</span><span class="m">' + esc(o.m) + '</span></a>';
+    });
+    $('#palr').innerHTML = html || '<div class="empty" style="padding:20px;text-align:center">لا نتائج</div>';
+  };
+  q.oninput = function () { sel = 0; draw(); };
+  $('.chips', m).onclick = function (e) { var c = e.target.closest('[data-cat]'); if (!c) return; cat = c.dataset.cat; $$('.chip', m).forEach(function (b) { b.setAttribute('aria-pressed', b === c); }); sel = 0; draw(); q.focus(); };
+  q.onkeydown = function (e) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % Math.max(list.length, 1); draw(); var on = $('.it.on', m); if (on) on.scrollIntoView({ block: 'nearest' }); }
+    if (e.key === 'Enter' && list[sel]) { e.preventDefault(); closeModal(); location.hash = list[sel].href; }
+  };
+  $('#palr').onclick = function (e) { if (e.target.closest('.it')) closeModal(); };
+  draw(); q.focus();
+}
+
+/* ---------------------------------------------------------------- Excel (.xlsx) without a library: write and read */
+var XL = (function () {
+  var CRC = null;
+  function crc32(u) { if (!CRC) { CRC = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC[n] = c >>> 0; } } var x = 0xFFFFFFFF; for (var i = 0; i < u.length; i++) x = CRC[(x ^ u[i]) & 255] ^ (x >>> 8); return (x ^ 0xFFFFFFFF) >>> 0; }
+  function zip(files) {
+    var enc = new TextEncoder(), parts = [], central = [], off = 0;
+    files.forEach(function (f) {
+      var nm = enc.encode(f.name), d = typeof f.data === 'string' ? enc.encode(f.data) : f.data, crc = crc32(d);
+      var h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, 0, true); h.setUint16(12, 0x21, true);
+      h.setUint32(14, crc, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+      parts.push(new Uint8Array(h.buffer), nm, d);
+      var c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, 0, true); c.setUint16(14, 0x21, true);
+      c.setUint32(16, crc, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+      central.push(new Uint8Array(c.buffer), nm); off += 30 + nm.length + d.length;
+    });
+    var cs = central.reduce(function (s, x) { return s + x.length; }, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+    return new Blob(parts.concat(central, [new Uint8Array(e.buffer)]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  function x(s) { return String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function col(i) { var s = ''; i++; while (i) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; }
+  function sheetXml(s) {
+    var widths = s.head.map(function (h, i) { var w = String(h).length; s.rows.slice(0, 300).forEach(function (r) { w = Math.max(w, String(r[i] == null ? '' : r[i]).length); }); return Math.min(60, Math.max(8, w + 2)); });
+    var cell = function (v, ref, st) {
+      if (v == null || v === '') return st ? '<c r="' + ref + '" s="' + st + '"/>' : '';
+      if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '"' + (st ? ' s="' + st + '"' : '') + '><v>' + v + '</v></c>';
+      return '<c r="' + ref + '" t="inlineStr"' + (st ? ' s="' + st + '"' : '') + '><is><t xml:space="preserve">' + x(v) + '</t></is></c>';
+    };
+    var rows = [s.head].concat(s.rows).map(function (r, ri) { return '<row r="' + (ri + 1) + '">' + r.map(function (v, ci) { return cell(v, col(ci) + (ri + 1), ri === 0 ? 1 : 2); }).join('') + '</row>'; }).join('');
+    var last = col(Math.max(s.head.length, 1) - 1) + (s.rows.length + 1);
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+      '<cols>' + widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>' +
+      '<sheetData>' + rows + '</sheetData>' + (s.rows.length ? '<autoFilter ref="A1:' + last + '"/>' : '') + '</worksheet>';
+  }
+  function sheetName(n, used) { var b = String(n || 'Sheet').replace(/[\[\]:*?\/\\]/g, ' ').trim().slice(0, 28) || 'Sheet', s = b, i = 2; while (used[s.toLowerCase()]) s = b.slice(0, 25) + ' ' + i++; used[s.toLowerCase()] = 1; return s; }
+  function build(sheets) {
+    var used = {}, names = sheets.map(function (s) { return sheetName(s.name, used); });
+    var files = [
+      { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+        sheets.map(function (s, i) { return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join('') + '</Types>' },
+      { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+      { name: 'xl/workbook.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>' +
+        names.map(function (n, i) { return '<sheet name="' + x(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets>' +
+        (function (dn) { return dn ? '<definedNames>' + dn + '</definedNames>' : ''; })(sheets.map(function (s, i) { return s.rows.length ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + x(names[i]).replace(/'/g, "''") + '\'!$A$1:$' + col(Math.max(s.head.length, 1) - 1) + '$' + (s.rows.length + 1) + '</definedName>' : ''; }).join('')) + '</workbook>' },
+      { name: 'xl/_rels/workbook.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        sheets.map(function (s, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') +
+        '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+      { name: 'xl/styles.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>' +
+        '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF231D2B"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+        '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD9D2CC"/></left><right style="thin"><color rgb="FFD9D2CC"/></right><top style="thin"><color rgb="FFD9D2CC"/></top><bottom style="thin"><color rgb="FFD9D2CC"/></bottom><diagonal/></border></borders>' +
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+        '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+        '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' }
+    ].concat(sheets.map(function (s, i) { return { name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: sheetXml(s) }; }));
+    return zip(files);
+  }
+  function save(sheets, name) { saveBlob(build(sheets), name); }
+  /* read: .xlsx (zip of xml), or .csv */
+  function inflate(u) {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('المتصفح قديم ولا يقرأ ملفات Excel. حدّثه أو احفظ الملف بصيغة CSV.'));
+    return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  }
+  function unzip(buf) {
+    var u = new Uint8Array(buf), dv = new DataView(buf), i = u.length - 22;
+    while (i >= 0 && dv.getUint32(i, true) !== 0x06054b50) i--;
+    if (i < 0) return Promise.reject(new Error('الملف ليس ملف Excel صالحاً (.xlsx)'));
+    var n = dv.getUint16(i + 10, true), p = dv.getUint32(i + 16, true), dec = new TextDecoder(), jobs = [], out = {};
+    if (n > 2000) return Promise.reject(new Error('الملف يحتوي عناصر أكثر من المتوقع'));
+    for (var k = 0; k < n; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) return Promise.reject(new Error('الملف تالف'));
+      var method = dv.getUint16(p + 10, true), cs = dv.getUint32(p + 20, true), us = dv.getUint32(p + 24, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+      var name = dec.decode(u.subarray(p + 46, p + 46 + nl)).replace(/^\/+/, '');
+      p += 46 + nl + xl + cl;
+      if (!/\.(xml|rels)$/i.test(name) || us > 60 * 1024 * 1024) continue;
+      var start = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), data = u.subarray(start, start + cs);
+      (function (nm, m, d) { jobs.push((m === 0 ? Promise.resolve(d) : m === 8 ? inflate(d) : Promise.reject(new Error('ضغط غير مدعوم'))).then(function (b) { out[nm.toLowerCase()] = dec.decode(b); })); })(name, method, data);
+    }
+    return Promise.all(jobs).then(function () { return out; });
+  }
+  function xml(s) { var d = new DOMParser().parseFromString(s.replace(/^﻿/, ''), 'application/xml'); if (d.getElementsByTagName('parsererror').length) throw new Error('الملف تالف'); return d; }
+  function tags(n, t) { return Array.prototype.slice.call(n.getElementsByTagNameNS('*', t)); }
+  function txt(n) { return tags(n, 't').map(function (t) { return t.textContent; }).join(''); }
+  function colNo(ref) { var m = /^([A-Z]+)/.exec(ref || ''), c = 0; if (!m) return -1; for (var i = 0; i < m[1].length; i++) c = c * 26 + m[1].charCodeAt(i) - 64; return c - 1; }
+  function readXlsx(buf) {
+    return unzip(buf).then(function (f) {
+      var wb = f['xl/workbook.xml']; if (!wb) throw new Error('الملف ليس ملف Excel صالحاً (.xlsx)');
+      var rels = {}, rf = f['xl/_rels/workbook.xml.rels'];
+      if (rf) tags(xml(rf), 'Relationship').forEach(function (r) { var t = r.getAttribute('Target').replace(/^\/?(xl\/)?/, ''); rels[r.getAttribute('Id')] = 'xl/' + t; });
+      var ss = f['xl/sharedstrings.xml'] ? tags(xml(f['xl/sharedstrings.xml']), 'si').map(txt) : [];
+      return tags(xml(wb), 'sheet').map(function (sh, i) {
+        var rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+        var path = (rels[rid] || 'xl/worksheets/sheet' + (i + 1) + '.xml').toLowerCase(), body = f[path];
+        var rows = [];
+        if (body) tags(xml(body), 'row').forEach(function (r) {
+          var ri = (+r.getAttribute('r') || rows.length + 1) - 1, row = [];
+          tags(r, 'c').forEach(function (c, ci) {
+            var t = c.getAttribute('t'), v = tags(c, 'v')[0], val = '';
+            if (t === 's') val = ss[+(v && v.textContent)] || ''; else if (t === 'inlineStr') val = txt(c); else if (t === 'b') val = v && v.textContent === '1' ? 'TRUE' : 'FALSE'; else val = v ? v.textContent : '';
+            var cn = c.getAttribute('r') ? colNo(c.getAttribute('r')) : ci; row[cn] = val;
+          });
+          if (rows.length > 20000) throw new Error('الملف أكبر من 20,000 صف');
+          rows[ri] = row;
+        });
+        for (var k = 0; k < rows.length; k++) { rows[k] = rows[k] || []; for (var j = 0; j < rows[k].length; j++) if (rows[k][j] == null) rows[k][j] = ''; }
+        return { name: sh.getAttribute('name'), rows: rows };
+      });
+    });
+  }
+  function readCsv(text) {
+    text = text.replace(/^﻿/, ''); var rows = [], row = [], cur = '', q = false, sep = (text.split('\n')[0].match(/;/g) || []).length > (text.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"') q = true; else if (ch === sep) { row.push(cur); cur = ''; } else if (ch === '\n') { row.push(cur.replace(/\r$/, '')); rows.push(row); row = []; cur = ''; } else cur += ch;
+    }
+    if (cur || row.length) { row.push(cur); rows.push(row); }
+    return [{ name: 'CSV', rows: rows }];
+  }
+  function read(file) {
+    if (file.size > 25 * 1024 * 1024) return Promise.reject(new Error('الملف أكبر من 25 ميغابايت'));
+    if (/\.xls$/i.test(file.name)) return Promise.reject(new Error('صيغة Excel القديمة (.xls) غير مدعومة: احفظ الملف بصيغة .xlsx أو CSV'));
+    if (/\.(csv|txt)$/i.test(file.name)) return file.text().then(readCsv);
+    return file.arrayBuffer().then(readXlsx);
+  }
+  return { build: build, save: save, read: read, col: col };
+})();
+
+/* ---------------------------------------------------------------- data centre: every dataset, filtered, exported and imported */
+function profileVal(p, k) { return p && p[k] != null ? p[k] : ''; }
+function scopeEmps() { var dl = myDepts(); return S.data.emps.filter(function (e) { return dl.indexOf(empDept(e)) >= 0; }); }
+var DS = {
+  emps: { ar: 'الموظفون', en: 'Employees', icon: 'emp', dept: function (r) { return r._d; }, sheet: 'الموظفون Employees',
+    cols: [['id', 'رمز البوابة · Code'], ['empno', 'الرقم الوظيفي · Employee No.'], ['name', 'الاسم · Name'], ['code', 'رمز الوصف · JD code'], ['erp', 'رمز الـ ERP'], ['job', 'المسمى الوظيفي · Job title'], ['title', 'المنصب · Position'],
+      ['dept', 'القسم · Department'], ['br_ar', 'الفرع · Branch'], ['br_en', 'Branch (EN)'], ['rep_ar', 'المرجع · Reports to'], ['rep', 'Reports to (EN)'], ['mgrId', 'رمز المدير المباشر · Manager code'], ['mgr', 'المدير المباشر · Manager'],
+      ['phone', 'الهاتف · Phone'], ['email', 'البريد · E-mail'], ['hire', 'تاريخ المباشرة · Hire date'], ['birth', 'تاريخ الميلاد · Birth date'], ['company', 'الشركة · Company'], ['brand', 'العلامة · Brand'], ['grade', 'الدرجة · Grade'], ['contract', 'العقد · Contract'], ['nat', 'الجنسية · Nationality'], ['address', 'العنوان · Address'], ['notes', 'ملاحظات · Notes']],
+    rows: function () {
+      return scopeEmps().map(function (e) {
+        var p = profileOf(e[0]), j = JOB[e[2]] || {}, d = empDept(e), mg = p.mgrId && EMP[p.mgrId];
+        return { _id: e[0], _d: d, _href: '#/emp/' + encodeURIComponent(e[0]), id: e[0], empno: p.empno || '', name: e[1], code: e[2], erp: jcode(e[2]) !== e[2] ? jcode(e[2]) : '', job: j.ar || j.en || '', title: p.title || '',
+          dept: deptName(d), br_ar: e[4] || '', br_en: e[3] || '', rep_ar: e[6] || '', rep: e[5] || '', mgrId: p.mgrId || '', mgr: mg ? mg[1] : (p.mgr || ''),
+          phone: profileVal(p, 'phone'), email: profileVal(p, 'email'), hire: profileVal(p, 'hire'), birth: profileVal(p, 'birth'), company: profileVal(p, 'company'), brand: profileVal(p, 'brand'), grade: profileVal(p, 'grade'), contract: profileVal(p, 'contract'), nat: profileVal(p, 'nat'), address: profileVal(p, 'address'), notes: profileVal(p, 'notes') };
+      });
+    } },
+  jds: { ar: 'الأوصاف الوظيفية', en: 'Job descriptions', icon: 'jd', dept: function (r) { return r._d; }, sheet: 'الأوصاف JDs',
+    cols: [['code', 'رمز الوصف · JD code'], ['erp', 'رمز الـ ERP'], ['dept', 'القسم · Department'], ['ar', 'المسمى بالعربي'], ['en', 'Title (EN)'], ['purpose_ar', 'الغرض من الوظيفة'], ['purpose_en', 'Job purpose (EN)'],
+      ['reports_ar', 'يرتبط بـ'], ['reports_en', 'Reports to (EN)'], ['grade', 'الدرجة · Grade'], ['branches', 'الفروع · Branches'], ['headcount', 'العدد المعتمد · Headcount'], ['etype', 'نوع التوظيف · Employment type'],
+      ['edu_ar', 'التعليم'], ['edu_en', 'Education (EN)'], ['exp_ar', 'الخبرة'], ['exp_en', 'Experience (EN)'], ['lang_ar', 'اللغات'], ['lang_en', 'Languages (EN)'], ['nkpi', 'عدد المؤشرات'], ['nduty', 'عدد المهام'], ['nemp', 'عدد الموظفين']],
+    rows: function () {
+      var cnt = {}; S.data.emps.forEach(function (e) { cnt[e[2]] = (cnt[e[2]] || 0) + 1; });
+      return S.data.jobs.map(function (j) {
+        var b = j.b, o = b.ov || {}, q = b.qual || {}, g = function (p, i) { return (p || [])[i] || ''; };
+        return { _id: j.code, _d: j.dept, _href: '#/jd/' + encodeURIComponent(j.code), code: j.code, erp: jcode(j.code) !== j.code ? jcode(j.code) : '', dept: deptName(j.dept), ar: j.ar, en: j.en, purpose_ar: g(b.purpose, 1), purpose_en: g(b.purpose, 0),
+          reports_ar: g(o['Reports To'], 1), reports_en: g(o['Reports To'], 0), grade: g(o.Grade, 0), branches: g(o.Branches, 0), headcount: g(o.Headcount, 0), etype: g(o['Employment Type'], 0),
+          edu_ar: g(q.Education, 1), edu_en: g(q.Education, 0), exp_ar: g(q.Experience, 1), exp_en: g(q.Experience, 0), lang_ar: g(q.Languages, 1), lang_en: g(q.Languages, 0), nkpi: b.kpis.length, nduty: b.duties.length, nemp: cnt[j.code] || 0 };
+      });
+    } },
+  kpis: { ar: 'مؤشرات الأداء', en: 'KPIs', icon: 'kpi', dept: function (r) { return r._d; }, sheet: 'المؤشرات KPIs',
+    cols: [['code', 'رمز الوصف · JD code'], ['job', 'المسمى · Job'], ['dept', 'القسم · Department'], ['no', '#'], ['ar', 'المؤشر بالعربي'], ['en', 'KPI (EN)'], ['t_ar', 'الهدف'], ['t_en', 'Target (EN)'], ['m_ar', 'طريقة القياس'], ['m_en', 'Measure (EN)'], ['f_ar', 'الدورية'], ['f_en', 'Frequency (EN)'], ['w', 'الوزن % · Weight']],
+    rows: function () {
+      var out = []; S.data.jobs.forEach(function (j) { j.b.kpis.forEach(function (k, i) { out.push({ _id: j.code + '#' + (i + 1), _d: j.dept, _href: '#/jd/' + encodeURIComponent(j.code), code: j.code, job: j.ar || j.en, dept: deptName(j.dept), no: i + 1, ar: k.ar, en: k.en, t_ar: k.t_ar, t_en: k.t_en, m_ar: k.m_ar, m_en: k.m_en, f_ar: k.f_ar, f_en: k.f_en, w: k.w }); }); });
+      return out;
+    } },
+  duties: { ar: 'المهام والمسؤوليات', en: 'Duties', icon: 'check', dept: function (r) { return r._d; }, sheet: 'المهام Duties',
+    cols: [['code', 'رمز الوصف · JD code'], ['job', 'المسمى · Job'], ['dept', 'القسم · Department'], ['no', '#'], ['ar', 'المهمة بالعربي'], ['en', 'Duty (EN)']],
+    rows: function () {
+      var out = []; S.data.jobs.forEach(function (j) { j.b.duties.forEach(function (d, i) { out.push({ _id: j.code + '#' + (i + 1), _d: j.dept, _href: '#/jd/' + encodeURIComponent(j.code), code: j.code, job: j.ar || j.en, dept: deptName(j.dept), no: i + 1, ar: d[1], en: d[0] }); }); });
+      return out;
+    } },
+  depts: { ar: 'الأقسام', en: 'Departments', icon: 'users', dept: function (r) { return r._d; }, sheet: 'الأقسام Departments',
+    cols: [['no', 'رقم القسم · No.'], ['ar', 'القسم بالعربي'], ['en', 'Department (EN)'], ['head_ar', 'رئيس القسم'], ['head', 'Head (EN)'], ['rep_ar', 'يرتبط بـ'], ['rep', 'Reports to (EN)'], ['nemp', 'عدد الموظفين'], ['njd', 'عدد الأوصاف']],
+    rows: function () {
+      return S.data.depts.map(function (d) { return { _id: d.no, _d: d.no, _href: '#/data?ds=emps&dept=' + d.no, no: d.no, ar: d.ar, en: d.en, head_ar: d.head_ar || '', head: d.head || '', rep_ar: d.rep_ar || '', rep: d.rep || '',
+        nemp: S.data.emps.filter(function (e) { return empDept(e) === d.no; }).length, njd: S.data.jobs.filter(function (j) { return j.dept === d.no; }).length }; });
+    } },
+  gov: { ar: 'مصفوفة الصلاحيات', en: 'Authority matrix', icon: 'gov', sheet: 'الصلاحيات Authority',
+    cols: [['grp', 'المجموعة · Group'], ['ar', 'القرار'], ['en', 'Decision (EN)'], ['a', 'يعتمد (A)'], ['r', 'ينفّذ (R)'], ['c', 'يراجع (C)'], ['ref', 'المرجع · Ref']],
+    rows: function () { return (S.data.authority || []).map(function (r, i) { return { _id: i, _href: '#/gov', grp: r[0], en: r[1], ar: r[2], a: r[3], r: r[4], c: r[5], ref: r[6] }; }); } },
+  evals: { ar: 'تقييماتي', en: 'My evaluations', icon: 'mine', dept: function (r) { return r._d; }, sheet: 'التقييمات Evaluations',
+    cols: [['date', 'التاريخ · Date'], ['empid', 'رمز البوابة'], ['empno', 'الرقم الوظيفي'], ['name', 'الموظف · Employee'], ['job', 'رمز الوظيفة'], ['dept', 'القسم'], ['type', 'النوع · Type'], ['period', 'الفترة · Period'], ['A', 'القسم (أ)'], ['B', 'القسم (ب)'], ['F', 'النهائية · Final'], ['rate', 'التقدير · Rating'], ['status', 'الحالة · Status']],
+    rows: function () {
+      return (S.evals || []).map(function (r) { return { _id: r.id, _d: r.emp.dept, _href: '#/mine', date: String(r.updated || '').slice(0, 10), empid: r.emp.id, empno: profileOf(r.emp.id).empno || '', name: r.emp.name, job: evCode(r), dept: deptName(r.emp.dept), type: (TYPE[r.type] || [])[2] || r.type,
+        period: r.period, A: r.A, B: r.B, F: r.F, rate: (RATES[r.r] || [''])[0], status: (r.wf && r.wf.stage) || r.status || '' }; });
+    } }
+};
+var DS_ALL = ['emps', 'jds', 'kpis', 'duties', 'depts', 'gov', 'evals'], DS_ORDER = DS_ALL;
+var IMPORTABLE = { emps: 1, jds: 1, kpis: 1, duties: 1, depts: 1 };
+
+VIEWS.data = function (v, arg, q) {
+  q = q || {};
+  DS_ORDER = role() === 'auditor' ? ['jds', 'kpis', 'duties', 'depts', 'gov'] : DS_ALL;
+  var cur = DS_ORDER.indexOf(q.ds) >= 0 ? q.ds : DS_ORDER[0], st = { q: q.q || '', dept: q.dept || '', col: '', colq: '', sort: '', dir: 1 };
+  var canImport = role() !== 'auditor';
+  v.innerHTML = head('مركز البيانات', 'كل أقسام النظام في مكان واحد: فلترة، تنزيل Excel وWord وPDF، ورفع Excel لتعديل البيانات — Data centre') +
+    '<div class="dc-grid" id="dcg">' + DS_ORDER.map(function (k) { var d = DS[k]; return '<button class="dcard" data-ds="' + k + '" aria-pressed="' + (k === cur) + '"><span style="display:flex;justify-content:space-between;align-items:center"><b>' + d.ar + '</b><span class="n">' + d.rows().length + '</span></span><span class="d">' + d.en + (IMPORTABLE[k] && canImport ? ' · تنزيل ورفع' : ' · تنزيل') + '</span></button>'; }).join('') + '</div>' +
+    '<div class="card" style="margin-top:14px"><div class="hd"><h2 id="dct"></h2><div class="actions" style="margin:0">' +
+    '<button class="btn sec sm" data-x="xlsx">' + ic('xls') + 'Excel</button><button class="btn sec sm" data-x="csv">' + ic('dl') + 'CSV</button><button class="btn sec sm" data-x="docx">' + ic('word') + 'Word</button><button class="btn sec sm" data-x="pdf">' + ic('print') + 'PDF</button>' +
+    '</div></div><div class="bd"><div class="fbar"><label class="f">بحث<input class="inp" id="dq" type="search" placeholder="أي كلمة أو رقم…"></label>' +
+    '<label class="f">القسم<select class="inp" id="dd2"><option value="">كل الأقسام</option>' + myDepts().map(function (n) { return '<option value="' + n + '">' + esc(deptName(n)) + '</option>'; }).join('') + '</select></label>' +
+    '<label class="f">العمود<select class="inp" id="dcol"></select></label><label class="f">قيمة العمود<input class="inp" id="dcq" placeholder="يحتوي…"></label>' +
+    '<button class="btn ghost sm" id="dclr">مسح الفلاتر</button><span class="muted" id="dcn" style="margin-inline-start:auto"></span></div>' +
+    '<div class="dtab" id="dtab"></div></div></div>' +
+    '<div class="card" style="margin-top:14px"><div class="hd"><h2>نسخة كاملة من بياناتي</h2><span class="en">Full workbook</span></div><div class="bd"><p class="muted" style="margin-top:0">ملف Excel واحد فيه كل الأقسام أعلاه، كل قسم في ورقة. عدّل ما تريد وارفعه هنا مرة أخرى.</p>' +
+    '<div class="actions"><button class="btn pri" id="dcall">' + ic('xls') + 'تنزيل كل البيانات (Excel)</button><button class="btn sec" id="dctpl">' + ic('dl') + 'نماذج فارغة للرفع</button></div></div></div>' +
+    (canImport ? '<div class="card" style="margin-top:14px"><div class="hd"><h2>رفع Excel لتعديل البيانات</h2><span class="en">Upload & update</span></div><div class="bd stack">' +
+      '<p class="muted" style="margin:0">ارفع ملفاً نزّلته من هنا بعد تعديله (أو ملفاً بنفس العناوين). يُعرض كل تغيير للمراجعة ولا يُحفظ شيء قبل «اعتماد التغييرات». الخلية الفارغة لا تغيّر شيئاً، و«-» تمسح القيمة. الصف بلا «رمز البوابة» يُضاف موظفاً جديداً. أوراق المؤشرات والمهام تستبدل قائمة الوصف كاملة.</p>' +
+      '<label class="btn sec" style="align-self:flex-start">' + ic('upl') + 'اختر ملف Excel أو CSV<input type="file" id="dcf" accept=".xlsx,.csv" hidden></label><div id="dcp"></div></div></div>' : '');
+
+  var rowsAll = [], shown = [];
+  var draw = function () {
+    var d = DS[cur]; $('#dct').textContent = d.ar + ' · ' + d.en;
+    $('#dd2').disabled = !d.dept; $$('.dcard', v).forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.ds === cur); });
+    var cs = $('#dcol'); if (cs.dataset.ds !== cur) { cs.dataset.ds = cur; cs.innerHTML = '<option value="">—</option>' + d.cols.map(function (c) { return '<option value="' + c[0] + '">' + esc(c[1]) + '</option>'; }).join(''); cs.value = st.col; }
+    rowsAll = d.rows();
+    var w = foldQ(st.q).split(' ').filter(Boolean), cq = foldQ(st.colq);
+    shown = rowsAll.filter(function (r) {
+      if (st.dept && d.dept && String(d.dept(r)) !== String(st.dept)) return false;
+      if (st.col && cq && foldQ(r[st.col]).indexOf(cq) < 0) return false;
+      if (w.length) { var k = foldQ(d.cols.map(function (c) { return r[c[0]]; }).join(' ')); if (!w.every(function (x) { return k.indexOf(x) >= 0; })) return false; }
+      return true;
+    });
+    if (st.sort) shown.sort(function (a, b) { var x = a[st.sort], y = b[st.sort]; if (typeof x === 'number' && typeof y === 'number') return (x - y) * st.dir; return String(x).localeCompare(String(y), 'ar', { numeric: true }) * st.dir; });
+    $('#dcn').textContent = shown.length + ' من ' + rowsAll.length;
+    var lim = shown.slice(0, 500);
+    $('#dtab').innerHTML = '<table class="t"><thead><tr>' + d.cols.map(function (c) { return '<th data-s="' + c[0] + '">' + esc(c[1]) + (st.sort === c[0] ? (st.dir > 0 ? ' ▲' : ' ▼') : '') + '</th>'; }).join('') + '<th></th></tr></thead><tbody>' +
+      lim.map(function (r) { return '<tr>' + d.cols.map(function (c) { var x = r[c[0]]; return '<td title="' + esc(x) + '">' + esc(x) + '</td>'; }).join('') + '<td><a class="btn ghost sm" href="' + r._href + '">فتح</a></td></tr>'; }).join('') +
+      '</tbody></table>' + (shown.length > lim.length ? '<div class="muted" style="padding:8px">يظهر أول 500 صف هنا؛ التنزيل يشمل كل الـ ' + shown.length + ' صفاً.</div>' : '') + (shown.length ? '' : '<div class="empty" style="padding:20px">لا نتائج بهذه الفلاتر</div>');
+  };
+  var toSheet = function (k, rows) { var d = DS[k]; return { name: d.sheet, head: d.cols.map(function (c) { return c[1]; }), rows: rows.map(function (r) { return d.cols.map(function (c) { return r[c[0]] == null ? '' : r[c[0]]; }); }) }; };
+  $('#dcg').onclick = function (e) { var b = e.target.closest('[data-ds]'); if (!b) return; cur = b.dataset.ds; st.col = ''; st.colq = ''; st.sort = ''; $('#dcq').value = ''; draw(); };
+  $('#dq').value = st.q; $('#dd2').value = st.dept;
+  $('#dq').oninput = function () { st.q = this.value; draw(); };
+  $('#dd2').onchange = function () { st.dept = this.value; draw(); };
+  $('#dcol').onchange = function () { st.col = this.value; draw(); };
+  $('#dcq').oninput = function () { st.colq = this.value; draw(); };
+  $('#dclr').onclick = function () { st = { q: '', dept: '', col: '', colq: '', sort: '', dir: 1 }; $('#dq').value = ''; $('#dd2').value = ''; $('#dcol').value = ''; $('#dcq').value = ''; draw(); };
+  $('#dtab').onclick = function (e) { var th = e.target.closest('th[data-s]'); if (!th) return; if (st.sort === th.dataset.s) st.dir = -st.dir; else { st.sort = th.dataset.s; st.dir = 1; } draw(); };
+  $$('[data-x]', v).forEach(function (b) { b.onclick = function () { var d = DS[cur]; exportSheets(b.dataset.x, d.ar + ' — ' + d.en, [toSheet(cur, shown)], 'L-O_' + d.en.replace(/\W+/g, '_') + '_' + new Date().toISOString().slice(0, 10)); logView('export', b.dataset.x + ' ' + cur + ' ' + shown.length); }; });
+  $('#dcall').onclick = function () { XL.save(DS_ORDER.map(function (k) { return toSheet(k, DS[k].rows()); }), 'L-O_HR_Data_' + new Date().toISOString().slice(0, 10) + '.xlsx'); logView('export', 'xlsx all'); toast('تم تنزيل كل البيانات'); };
+  $('#dctpl').onclick = function () { XL.save(Object.keys(IMPORTABLE).map(function (k) { return toSheet(k, []); }), 'L-O_HR_Upload_Template.xlsx'); };
+  if (canImport) $('#dcf').onchange = function () { var f = this.files[0]; this.value = ''; if (f) importFile(f, $('#dcp'), draw); };
+  draw();
+};
+
+/* ---------------------------------------------------------------- import: match sheets by their headers, preview every change, then save */
+function sheetKind(head) {
+  var h = head.map(function (x) { return foldQ(x); }), has = function (k) { var lab = foldQ(k); return h.indexOf(lab) >= 0; };
+  var score = {}; Object.keys(IMPORTABLE).forEach(function (k) { score[k] = DS[k].cols.filter(function (c) { return has(c[1]); }).length; });
+  if (has(DS.emps.cols[2][1]) && has(DS.emps.cols[0][1])) return 'emps';
+  if (has(DS.depts.cols[0][1])) return 'depts';
+  if (has(DS.kpis.cols[4][1]) || has(DS.kpis.cols[12][1])) return 'kpis';
+  if (has(DS.duties.cols[4][1])) return 'duties';
+  if (has(DS.jds.cols[0][1]) && (has(DS.jds.cols[3][1]) || has(DS.jds.cols[4][1]))) return 'jds';
+  var best = Object.keys(score).sort(function (a, b) { return score[b] - score[a]; })[0];
+  return score[best] >= 3 ? best : '';
+}
+function sheetObjects(kind, sh) {
+  var hi = -1; for (var i = 0; i < Math.min(15, sh.rows.length); i++) if (sheetKind(sh.rows[i]) === kind) { hi = i; break; }
+  var head = sh.rows[hi], map = {};
+  DS[kind].cols.forEach(function (c) { var at = head.map(foldQ).indexOf(foldQ(c[1])); if (at >= 0) map[c[0]] = at; });
+  return sh.rows.slice(hi + 1).map(function (r, k) { var o = { _row: hi + k + 2 }, any = false; Object.keys(map).forEach(function (f) { var v = String(r[map[f]] == null ? '' : r[map[f]]).trim(); o[f] = v; if (v) any = true; }); return any ? o : null; }).filter(Boolean);
+}
+function xlDate(v) { if (/^\d{5}(\.\d+)?$/.test(v)) { var d = new Date(Math.round((+v - 25569) * 864e5)); return d.toISOString().slice(0, 10); } return v; }
+function deptByLabel(v) { if (!v) return null; if (/^\d+$/.test(v) && DEPT[+v]) return +v; var f = foldQ(v); var d = S.data.depts.filter(function (x) { return foldQ(x.ar) === f || foldQ(x.en) === f; })[0]; return d ? d.no : undefined; }
+var CLEAR = '-';
+function cellNew(v, old) { if (v === '' || v == null) return old; if (v === CLEAR) return ''; return v; }
+
+function importFile(file, box, redraw) {
+  box.innerHTML = '<div class="loading"><div class="spin"></div> جارٍ قراءة الملف…</div>';
+  XL.read(file).then(function (sheets) {
+    var plans = [];
+    sheets.forEach(function (sh) {
+      var kind = ''; for (var i = 0; i < Math.min(15, sh.rows.length) && !kind; i++) kind = sheetKind(sh.rows[i]);
+      if (!kind) return;
+      plans.push(PLAN[kind](sheetObjects(kind, sh), sh.name));
+    });
+    if (!plans.length) { box.innerHTML = '<div class="msg err">لم أتعرّف على أي ورقة في الملف. استخدم عناوين الأعمدة نفسها التي في ملف التنزيل (نزّل «نماذج فارغة للرفع»).</div>'; return; }
+    showPlans(plans, box, file.name, redraw);
+  }).catch(function (e) { box.innerHTML = '<div class="msg err">' + esc(e.message || 'تعذّر قراءة الملف') + '</div>'; });
+}
+function chg(field, label, a, b) { return { f: field, l: label, a: a == null ? '' : String(a), b: b == null ? '' : String(b) }; }
+var PLAN = {
+  emps: function (rows, sheet) {
+    var out = { kind: 'emps', sheet: sheet, items: [] }, seenNo = {};
+    rows.forEach(function (r) {
+      var it = { row: r._row, key: r.id || '(جديد)', label: r.name, changes: [], errors: [], isNew: !r.id };
+      var e = r.id ? EMP[r.id] : null;
+      if (r.id && !e) { it.errors.push('رمز البوابة ' + r.id + ' غير موجود (اتركه فارغاً لإضافة موظف جديد)'); out.items.push(it); return; }
+      var p = e ? profileOf(e[0]) : {};
+      var cur = e ? { name: e[1], code: e[2], br_en: e[3], br_ar: e[4], rep: e[5], rep_ar: e[6], title: p.title || '', mgrId: p.mgrId || '', dept: empDept(e) } : { name: '', code: '', br_en: '', br_ar: '', rep: '', rep_ar: '', title: '', mgrId: '', dept: null };
+      var emp = { id: e ? e[0] : '', name: cellNew(r.name, cur.name), code: cellNew(r.code ? r.code.toUpperCase() : r.code, cur.code), br_en: cellNew(r.br_en, cur.br_en), br_ar: cellNew(r.br_ar, cur.br_ar), rep: cellNew(r.rep, cur.rep), rep_ar: cellNew(r.rep_ar, cur.rep_ar), profile: {} };
+      var lab = {}; DS.emps.cols.forEach(function (c) { lab[c[0]] = c[1].split(' · ')[0]; });
+      ['name', 'code', 'br_ar', 'br_en', 'rep_ar', 'rep'].forEach(function (k) { if (String(emp[k]) !== String(cur[k])) it.changes.push(chg(k, lab[k], cur[k], emp[k])); });
+      if (!emp.name) it.errors.push('الاسم مطلوب');
+      if (!JOB[emp.code]) it.errors.push(emp.code ? 'رمز الوصف ' + emp.code + ' غير موجود' : 'رمز الوصف مطلوب');
+      var t = cellNew(r.title, cur.title); if (t !== cur.title) { emp.title = t; it.changes.push(chg('title', lab.title, cur.title, t)); }
+      if (r.dept) { var dn = r.dept === CLEAR ? null : deptByLabel(r.dept); if (dn === undefined) it.errors.push('القسم «' + r.dept + '» غير موجود'); else if (dn !== null && dn !== cur.dept) { emp.dept = dn; it.changes.push(chg('dept', lab.dept, deptName(cur.dept), deptName(dn))); } }
+      if (r.mgrId) { var m = r.mgrId === CLEAR ? '' : r.mgrId; if (m && !EMP[m]) it.errors.push('المدير المباشر ' + m + ' غير موجود'); else if (m && m === emp.id) it.errors.push('لا يكون الموظف مديراً لنفسه'); else if (m !== cur.mgrId) { emp.mgrId = m; it.changes.push(chg('mgrId', lab.mgr, cur.mgrId ? (EMP[cur.mgrId] || [0, cur.mgrId])[1] : '', m ? EMP[m][1] : '')); } }
+      ['empno', 'phone', 'email', 'hire', 'birth', 'company', 'brand', 'grade', 'contract', 'nat', 'address', 'notes'].forEach(function (k) {
+        var raw = r[k]; if (raw === undefined || raw === '') return; if ((k === 'hire' || k === 'birth') && raw !== CLEAR) raw = xlDate(raw);
+        var nv = raw === CLEAR ? '' : raw, ov = String(p[k] || '');
+        if (nv !== ov) { emp.profile[k] = nv; it.changes.push(chg(k, lab[k], ov, nv)); }
+      });
+      if (emp.profile.empno) { var dup = S.data.emps.filter(function (x) { return x[0] !== emp.id && String(profileOf(x[0]).empno || '') === emp.profile.empno; })[0]; if (dup) it.errors.push('الرقم الوظيفي ' + emp.profile.empno + ' مسجّل لـ ' + dup[1]); }
+      var no = emp.profile.empno || p.empno; if (no) { if (seenNo[no]) it.errors.push('الرقم الوظيفي ' + no + ' مكرر في الملف'); seenNo[no] = 1; }
+      if (it.isNew && emp.name) { var same = S.data.emps.filter(function (x) { return foldQ(x[1]) === foldQ(emp.name); })[0]; if (same) it.errors.push('يوجد موظف بنفس الاسم (' + same[0] + '). إن كان هو نفسه فاكتب رمزه في «رمز البوابة»؛ الصف بلا رمز يضيف موظفاً جديداً'); }
+      it.payload = emp; if (it.isNew) it.label = emp.name;
+      if (it.changes.length || it.errors.length) out.items.push(it);
+    });
+    return out;
+  },
+  depts: function (rows, sheet) {
+    var out = { kind: 'depts', sheet: sheet, items: [] };
+    rows.forEach(function (r) {
+      var d = r.no ? DEPT[+r.no] : null, it = { row: r._row, key: r.no || '(جديد)', label: r.ar || (d && d.ar), changes: [], errors: [], isNew: !r.no };
+      if (r.no && !d) { it.errors.push('رقم القسم ' + r.no + ' غير موجود'); out.items.push(it); return; }
+      if (!isAdmin()) it.errors.push('تعديل الأقسام لمدير النظام فقط');
+      var base = d || { ar: '', en: '', head: '', head_ar: '', rep: '', rep_ar: '' }, nd = { no: d ? d.no : null };
+      DS.depts.cols.slice(1, 7).forEach(function (c) { var k = c[0]; nd[k] = cellNew(r[k], base[k] || ''); if (nd[k] !== (base[k] || '')) it.changes.push(chg(k, c[1], base[k] || '', nd[k])); });
+      if (!nd.ar && !nd.en) it.errors.push('اسم القسم مطلوب');
+      it.payload = nd; if (it.changes.length || it.errors.length) out.items.push(it);
+    });
+    return out;
+  },
+  jds: function (rows, sheet) {
+    var out = { kind: 'jds', sheet: sheet, items: [] };
+    rows.forEach(function (r) {
+      var code = String(r.code || '').toUpperCase(), j = JOB[code], it = { row: r._row, key: code, label: r.ar || (j && j.ar), changes: [], errors: [], isNew: false };
+      if (!j) { it.errors.push(code ? 'الوصف ' + code + ' غير موجود. الوصف الجديد يُنشأ من شاشة الأوصاف (لمسمى موجود في الـ ERP).' : 'رمز الوصف مطلوب'); out.items.push(it); return; }
+      var nj = JSON.parse(JSON.stringify(j)), b = nj.b, o = b.ov = b.ov || {}, q = b.qual = b.qual || {};
+      var set = function (label, get, put, v) { if (v === undefined || v === '') return; var ov = get() || '', nv = v === CLEAR ? '' : v; if (nv !== ov) { put(nv); it.changes.push(chg('', label, ov, nv)); } };
+      var pair = function (obj, key, i) { return { get: function () { return (obj[key] || [])[i]; }, put: function (v) { obj[key] = obj[key] || ['', '']; obj[key][i] = v; } }; };
+      set('المسمى بالعربي', function () { return nj.ar; }, function (v) { nj.ar = v; }, r.ar);
+      set('Title (EN)', function () { return nj.en; }, function (v) { nj.en = v; }, r.en);
+      if (r.dept) { var dn = deptByLabel(r.dept); if (dn == null) it.errors.push('القسم «' + r.dept + '» غير موجود'); else if (dn !== nj.dept) { it.changes.push(chg('', 'القسم', deptName(nj.dept), deptName(dn))); nj.dept = dn; } }
+      [['purpose_ar', b, 'purpose', 1, 'الغرض'], ['purpose_en', b, 'purpose', 0, 'Purpose'], ['reports_ar', o, 'Reports To', 1, 'يرتبط بـ'], ['reports_en', o, 'Reports To', 0, 'Reports to'],
+        ['edu_ar', q, 'Education', 1, 'التعليم'], ['edu_en', q, 'Education', 0, 'Education'], ['exp_ar', q, 'Experience', 1, 'الخبرة'], ['exp_en', q, 'Experience', 0, 'Experience'], ['lang_ar', q, 'Languages', 1, 'اللغات'], ['lang_en', q, 'Languages', 0, 'Languages'],
+        ['grade', o, 'Grade', 0, 'الدرجة'], ['branches', o, 'Branches', 0, 'الفروع'], ['headcount', o, 'Headcount', 0, 'العدد المعتمد'], ['etype', o, 'Employment Type', 0, 'نوع التوظيف']].forEach(function (x) { var pp = pair(x[1], x[2], x[3]); set(x[4], pp.get, pp.put, r[x[0]]); });
+      it.payload = nj; if (it.changes.length || it.errors.length) out.items.push(it);
+    });
+    return out;
+  },
+  kpis: function (rows, sheet) { return listPlan('kpis', rows, sheet); },
+  duties: function (rows, sheet) { return listPlan('duties', rows, sheet); }
+};
+/* KPIs and duties: the sheet holds each description's whole list, which replaces the old one */
+function listPlan(kind, rows, sheet) {
+  var out = { kind: kind, sheet: sheet, items: [] }, by = {};
+  rows.forEach(function (r) { var c = String(r.code || '').toUpperCase(); (by[c] = by[c] || []).push(r); });
+  Object.keys(by).forEach(function (code) {
+    var j = JOB[code], list = by[code].sort(function (a, b) { return (+a.no || 0) - (+b.no || 0); }), it = { row: list[0]._row, key: code, label: j ? j.ar : '', changes: [], errors: [], isNew: false };
+    if (!j) { it.errors.push(code ? 'الوصف ' + code + ' غير موجود' : 'رمز الوصف مطلوب'); out.items.push(it); return; }
+    var nj = JSON.parse(JSON.stringify(j));
+    if (kind === 'kpis') {
+      var kn = function (r) { return { ar: r.ar || '', en: r.en || '', t_ar: r.t_ar || '', t_en: r.t_en || '', m_ar: r.m_ar || '', m_en: r.m_en || '', f_ar: r.f_ar || '', f_en: r.f_en || '', w: Math.round(Number(String(r.w == null ? '0' : r.w).replace('%', '')) * 100) / 100 || 0 }; };
+      var nk = list.map(kn).filter(function (k) { return k.ar || k.en; });
+      var sum = nk.reduce(function (t, k) { return t + k.w; }, 0);
+      if (Math.abs(sum - 100) > 0.5) it.errors.push('مجموع أوزان المؤشرات ' + sum + '% ويجب أن يساوي 100%');
+      if (nk.some(function (k) { return k.w <= 0; })) it.errors.push('كل مؤشر يحتاج وزناً أكبر من صفر');
+      var old = j.b.kpis.map(kn), n = Math.max(old.length, nk.length);
+      for (var i = 0; i < n; i++) { var a = old[i], b2 = nk[i], fa = a ? (a.ar || a.en) + ' (' + a.w + '%)' : '', fb = b2 ? (b2.ar || b2.en) + ' (' + b2.w + '%)' : ''; if (JSON.stringify(a || null) !== JSON.stringify(b2 || null)) it.changes.push(chg('', 'مؤشر ' + (i + 1), fa, fb)); }
+      nj.b.kpis = nk;
+    } else {
+      var nd = list.map(function (r) { return [r.en || '', r.ar || '']; }).filter(function (d) { return d[0] || d[1]; }), od = j.b.duties.map(function (d) { return [d[0] || '', d[1] || '']; }), m = Math.max(od.length, nd.length);
+      for (var k = 0; k < m; k++) { var x = od[k], y = nd[k]; if (JSON.stringify(x || null) !== JSON.stringify(y || null)) it.changes.push(chg('', 'مهمة ' + (k + 1), x ? (x[1] || x[0]) : '', y ? (y[1] || y[0]) : '')); }
+      nj.b.duties = nd;
+    }
+    it.payload = nj; if (it.changes.length || it.errors.length) out.items.push(it);
+  });
+  return out;
+}
+function showPlans(plans, box, fname, redraw) {
+  /* JD fields, KPIs and duties of one description go in one save */
+  var jobs = {};
+  plans.forEach(function (p) { if (/^(jds|kpis|duties)$/.test(p.kind)) p.items.forEach(function (it) { if (!it.payload) return; var cur = jobs[it.key] || JSON.parse(JSON.stringify(JOB[it.key])); if (p.kind === 'jds') { var keep = { kpis: cur.b.kpis, duties: cur.b.duties }; cur = it.payload; if (jobs[it.key]) { cur.b.kpis = keep.kpis; cur.b.duties = keep.duties; } } else if (p.kind === 'kpis') cur.b.kpis = it.payload.b.kpis; else cur.b.duties = it.payload.b.duties; jobs[it.key] = cur; }); });
+  var total = 0, bad = 0;
+  plans.forEach(function (p) { p.items.forEach(function (it) { total++; if (it.errors.length) bad++; }); });
+  var html = '<div class="note" style="margin:8px 0">' + ic('xls').replace('<svg', '<svg width="18" height="18"') + '<div><b>' + esc(fname) + '</b> — ' + total + ' سجلاً فيه تغيير، منها <b>' + bad + '</b> فيه خطأ. ' + (bad ? 'السجلات التي فيها خطأ لا تُحفظ؛ صحّحها في الملف وارفعه مرة أخرى، أو احفظ الباقي.' : 'راجع التغييرات ثم اعتمدها.') + '</div></div>';
+  plans.forEach(function (p) {
+    var d = DS[p.kind];
+    html += '<h3 style="margin:16px 0 6px">' + d.ar + ' <span class="muted" style="font-size:12px">ورقة «' + esc(p.sheet) + '» · ' + p.items.length + ' سجلاً</span></h3>';
+    if (!p.items.length) { html += '<div class="muted">لا تغيير.</div>'; return; }
+    html += '<div class="dtab" style="max-height:44vh"><table class="t"><thead><tr><th>الصف</th><th>السجل</th><th>التغيير</th></tr></thead><tbody>' + p.items.map(function (it) {
+      return '<tr class="' + (it.errors.length ? 'chg-err' : it.isNew ? 'chg-new' : '') + '"><td class="num">' + it.row + '</td><td><b>' + esc(it.label || '') + '</b><div class="muted num" style="font-size:11.5px">' + esc(it.key) + (it.isNew ? ' · جديد' : '') + '</div></td><td class="diff" style="white-space:normal">' +
+        it.errors.map(function (e) { return '<div style="color:var(--bad)">✖ ' + esc(e) + '</div>'; }).join('') +
+        it.changes.slice(0, 12).map(function (c) { return '<div><b>' + esc(c.l) + ':</b> ' + (c.a ? '<del>' + esc(c.a) + '</del> ← ' : '') + '<ins>' + esc(c.b || '(فارغ)') + '</ins></div>'; }).join('') + (it.changes.length > 12 ? '<div class="muted">… و' + (it.changes.length - 12) + ' تغييراً آخر</div>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  });
+  var okN = total - bad;
+  html += '<div class="actions" style="margin-top:12px"><button class="btn pri" id="dcapply"' + (okN ? '' : ' disabled') + '>اعتماد التغييرات (' + okN + ')</button><button class="btn sec" id="dccancel">إلغاء</button><span class="muted" id="dcprog"></span></div><div id="dcres"></div>';
+  box.innerHTML = html;
+  $('#dccancel').onclick = function () { box.innerHTML = ''; };
+  $('#dcapply').onclick = function () {
+    var b = this; twoClick(b, 'تأكيد: حفظ ' + okN + ' سجلاً', function () {
+      b.disabled = true; $('#dccancel').disabled = true;
+      var tasks = [], jobBad = {};
+      plans.forEach(function (p) { if (/^(jds|kpis|duties)$/.test(p.kind)) p.items.forEach(function (it) { if (it.errors.length) jobBad[it.key] = 1; }); });
+      plans.forEach(function (p) {
+        p.items.forEach(function (it) {
+          if (it.errors.length) return;
+          if (p.kind === 'emps') tasks.push({ it: it, run: function () { var pl = it.payload, body = { id: pl.id, name: pl.name, code: pl.code, br_en: pl.br_en, br_ar: pl.br_ar, rep: pl.rep, rep_ar: pl.rep_ar, profile: pl.profile }; if (pl.title !== undefined) body.title = pl.title; if (pl.dept !== undefined) body.dept = pl.dept; if (pl.mgrId !== undefined) body.mgrId = pl.mgrId; return api('saveEmp', { emp: body, isNew: it.isNew }); } });
+          if (p.kind === 'depts') tasks.push({ it: it, run: function () { return api('saveDept', { dept: it.payload, isNew: it.isNew }); } });
+        });
+      });
+      Object.keys(jobs).forEach(function (code) { if (jobBad[code]) return; tasks.push({ it: { key: code, label: jobs[code].ar }, run: function () { return api('saveJob', { job: jobs[code], isNew: false }); } }); });
+      var done = 0, fails = [], i = 0;
+      var next = function () {
+        if (i >= tasks.length) {
+          return reloadData().then(function () {
+            $('#dcprog').textContent = '';
+            $('#dcres').innerHTML = '<div class="msg ' + (fails.length ? 'err' : 'ok') + '" style="margin-top:8px">حُفظ ' + done + ' من ' + tasks.length + '.' + fails.map(function (f) { return '<div>✖ ' + esc(f.it.label || f.it.key) + ' (' + esc(f.it.key) + '): ' + esc(f.e) + '</div>'; }).join('') + '</div>';
+            logView('import', fname.slice(0, 60) + ' ' + done + '/' + tasks.length);
+            toast('حُفظ ' + done + ' سجلاً'); redraw();
+          });
+        }
+        var t = tasks[i++]; $('#dcprog').textContent = 'جارٍ الحفظ ' + i + ' / ' + tasks.length + '…';
+        return t.run().then(function () { done++; }, function (e) { fails.push({ it: t.it, e: e.message || 'تعذّر الحفظ' }); }).then(next);
+      };
+      next();
     });
   };
 }
