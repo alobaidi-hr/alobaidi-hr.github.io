@@ -1511,6 +1511,44 @@ const R = {
     const me = await admin(token); email = lower(email); if (email === me.email) err('invalid', 'لا يمكنك حذف حسابك');
     delete me.all[email]; await setJSON('users', me.all); return {};
   },
+  /* the ERP's department tree (read only, org.read key), with where each job description and portal department sits in it.
+     Cached 10 minutes. The JD → ERP title link uses the saved link, else the automatic match (display only, never saved here). */
+  async erpOrg({ token, refresh }) {
+    await loadData(); await auth(token);
+    const url = ERP_API_URL(), rec = await getJSON('secret/erpApi', null);
+    if (!url || !rec || !rec.key) return { configured: false };
+    let c = await getJSON('erpOrgCache', null);
+    if (!c || refresh || Date.now() - (c.t || 0) > 10 * 60e3) {
+      let res; try { res = await fetch(url + '/integrations/v1/org', { headers: { 'X-API-Key': rec.key, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) }); }
+      catch { if (c) return { configured: true, stale: true, ...c }; err('erp_down', 'تعذّر الوصول إلى الـ ERP. حاول بعد قليل.'); }
+      if (!res.ok) { if (c) return { configured: true, stale: true, ...c }; err('erp_down', 'ردّ الـ ERP بخطأ (' + res.status + ').'); }
+      const d = ((await res.json().catch(() => null)) || {}).data || {}, sv = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+      const all = (d.departments || []).filter((x) => x && x.code && x.isActive !== false);
+      const byId = new Map(all.map((x) => [String(x.id), x]));
+      const depts = all.map((x) => ({ code: sv(x.code, 40), name: sv(x.name, 160), parent: x.parentId && byId.has(String(x.parentId)) ? sv(byId.get(String(x.parentId)).code, 40) : '' }));
+      const deptCodes = new Set(depts.map((x) => x.code.toUpperCase()));
+      const titleDept = {}; for (const t of d.jobTitles || []) if (t && t.code && t.departmentId && byId.has(String(t.departmentId))) titleDept[String(t.code).toUpperCase()] = sv(byId.get(String(t.departmentId)).code, 40);
+      let plan = null; try { plan = planTitleMap(SEED, await fetchErpTitles()); } catch { plan = null; }
+      const jdDept = {};
+      if (plan) for (const r of plan.rows) if (r.erp && titleDept[r.erp.toUpperCase()]) jdDept[r.code] = titleDept[r.erp.toUpperCase()];
+      const top = (code) => { let x = depts.find((y) => y.code === code), n = 0; while (x && x.parent && n++ < 10) x = depts.find((y) => y.code === x.parent); return x ? x.code : code; };
+      const portalDept = {};
+      for (const pd of SEED.depts) {
+        const votes = {}; for (const j of SEED.jobs) if (j.dept === pd.no && jdDept[j.code]) { const k = top(jdDept[j.code]); votes[k] = (votes[k] || 0) + 1; }
+        let best = Object.keys(votes).sort((a, b) => votes[b] - votes[a])[0];
+        if (!best) {
+          const want = new Set([DEPARTMENT_ALIASES[String(pd.ar || '').trim()], pd.ar, pd.en].filter(Boolean).map(foldTitle));
+          const hit = depts.find((x) => !x.parent && (want.has(foldTitle(x.name)) || want.has(foldTitle(x.code))));
+          if (hit) best = hit.code;
+        }
+        if (!best) { const units = {}; for (const j of SEED.jobs) if (j.dept === pd.no) { const u = (/^LO-([A-Z]+)-/.exec(j.code) || [])[1]; if (u && deptCodes.has(u)) units[u] = (units[u] || 0) + 1; } best = Object.keys(units).sort((a, b) => units[b] - units[a])[0]; }
+        if (best) portalDept[pd.no] = best;
+      }
+      c = { t: Date.now(), at: now(), depts, jdDept, portalDept };
+      await setJSON('erpOrgCache', c);
+    }
+    return { configured: true, at: c.at, depts: c.depts, jdDept: c.jdDept, portalDept: c.portalDept };
+  },
   /* live screen: the newest actions after `since` (a 'YYYY-MM-DD HH:MM:SS' Baghdad time). Admin sees everyone; others only themselves. */
   async liveFeed({ token, since, limit }) {
     const { email, u } = await auth(token), all = u.role === 'admin';

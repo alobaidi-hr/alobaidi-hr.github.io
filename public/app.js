@@ -2800,9 +2800,9 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '3.12.0';
+var APP_VERSION = '4.0.0';
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
-var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data)$/;
+var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
   if (ADMIN_ONLY.indexOf(r) >= 0 && !isAdmin()) return false;
   if (role() === 'auditor' && !AUDITOR_OK.test(r)) return false;
@@ -2995,10 +2995,8 @@ VIEWS.home = function (v) {
     apps.map(function (a) {
       var href = a.href || '#/' + a.tabs[0][0];
       return '<a class="atile" href="' + href + '" title="' + a.en + '"' + (a.href ? ' target="_blank" rel="noopener"' : '') + '>' + appBadge(a) + '<span class="th">' + appIcon(a) + '<b>' + a.ar + '</b></span><span class="sm">' + a.sm + '</span></a>';
-    }).join('') + '</div><div class="hsep">لوحتي · My dashboard</div></div><div id="homeDash"></div>';
+    }).join('') + '</div></div>';
   v.innerHTML = html;
-  if (role() === 'auditor') { $('#homeDash').remove(); $('.hsep', v).remove(); } else _home0($('#homeDash'));
-  var hd = $('#homeDash .pagehead'); if (hd) hd.remove();
 };
 
 /* ---------------------------------------------------------------- search everything (Ctrl K) */
@@ -3502,9 +3500,9 @@ function showPlans(plans, box, fname, redraw) {
 })();
 ICON.live = 'M3 12h4l3-8 4 16 3-8h4';
 
-APPS.unshift({ id: 'live', icon: 'live', ar: 'الشاشة الحية', en: 'Live board', c: ['#D6336C', '#8F1D47'], sm: 'كل الحركات لحظة بلحظة بالثانية، مع الفلترة والترتيب',
-  tabs: [['live', 'live', 'الشاشة الحية']] });
-AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data)$/;
+APPS.unshift({ id: 'dash', icon: 'live', ar: 'داش بورد', en: 'Dashboard', c: ['#D6336C', '#8F1D47'], sm: 'المؤشرات وتغطية التوقيع حسب الهيكل وكل الحركات لحظة بلحظة',
+  tabs: [['dashboard', 'live', 'داش بورد']] });
+AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 
 /* ---------------------------------------------------------------- arranging the apps (drag the icons; saved for this user on this device) */
 function appOrderKey() { return 'apporder-' + (S.user ? S.user.email : ''); }
@@ -3637,8 +3635,8 @@ appbarSync = function (r) {
   _appbar0(r);
   PV.route = r; PV.cur = { q: '', cols: {}, sort: null };
   var old = $('#fpanel'); if (old) old.remove();
-  var tools = $('#appbar .ptools'); if (tools && r === 'live') tools.hidden = true;
-  var tools = $('#appbar .ptools'); if (!tools || r === 'data' || r === 'live' || $('#appbar').hidden) return;
+  var tools = $('#appbar .ptools'); if (tools && r === 'dashboard') tools.hidden = true;
+  var tools = $('#appbar .ptools'); if (!tools || r === 'data' || r === 'dashboard' || $('#appbar').hidden) return;
   tools.insertAdjacentHTML('afterbegin', '<button class="btn sec sm" id="fbtn" aria-expanded="false" title="فلترة حسب الأعمدة، والعروض المحفوظة">' + ic('filter') + 'فلاتر</button>');
   $('#appbar').insertAdjacentHTML('afterend', '<div class="fpanel" id="fpanel" hidden></div>');
   $('#fbtn').onclick = function () { var p = $('#fpanel'); p.hidden = !p.hidden; this.setAttribute('aria-expanded', !p.hidden); if (!p.hidden) drawFilterPanel(); };
@@ -3669,10 +3667,12 @@ function liveAct(a, ref) {
   return a;
 }
 var LIVE = { timer: null, rows: [], since: '', paused: false };
-function liveKey() { return 'live-' + (S.user ? S.user.email : ''); }
+function liveKey() { return 'dash-' + (S.user ? S.user.email : ''); }
 VIEWS.live = function (v) {
   clearInterval(LIVE.timer); LIVE.rows = []; LIVE.since = '';
-  var pref = LS.get(liveKey(), null) || {}, order = pref.order || ['kpi', 'feed', 'chart', 'who', 'cats'];
+  SIGNED = null;
+  var pref = LS.get(liveKey(), null) || {}, order = (pref.order || DASH_DEFAULT).slice();
+  DASH_DEFAULT.forEach(function (k) { if (order.indexOf(k) < 0) order.push(k); });
   var st = { q: '', user: '', cat: '', range: 'today', sort: 't', dir: -1 };
   var saved = pref.views || {};
   var W = {
@@ -3682,9 +3682,12 @@ VIEWS.live = function (v) {
     who: '<div class="card lwid" data-w="who"><div class="hd"><h2>الأكثر نشاطاً</h2><span class="en">ضمن الفلتر</span></div><div class="bd bars lbars" id="lwho"></div></div>',
     cats: '<div class="card lwid" data-w="cats"><div class="hd"><h2>حسب النوع</h2></div><div class="bd bars lbars" id="lcats"></div></div>'
   };
-  v.innerHTML = '<div class="live-top"><div><h1 style="margin:0;font-family:var(--f-head);font-size:22px">الشاشة الحية</h1><div class="sub muted" id="lsub"></div></div>' +
+  Object.keys(DASH).forEach(function (k) { if (DASH[k].ok()) W[k] = DASH[k].html(); });
+  W.kpi = W.kpi.replace('class="lw"', 'class="lwid" ').replace('data-w="kpi">', 'data-w="kpi"><div class="dsec hd"><h2>الحركات لحظة بلحظة</h2><span class="ln"></span></div><div class="lw">') + '</div>';
+  order = order.filter(function (k) { return W[k]; });
+  v.innerHTML = '<div class="live-top"><div><h1 style="margin:0;font-family:var(--f-head);font-size:24px">داش بورد</h1><div class="sub muted" id="lsub"></div></div>' +
     '<div style="display:flex;align-items:center;gap:14px"><span class="pulse" id="lpulse"><i></i><span>مباشر · تحديث كل 3 ثوانٍ</span></span><span class="lclock" id="lclock"></span><button class="btn sec sm" id="lpause">إيقاف مؤقت</button></div></div>' +
-    '<div class="card" style="margin-bottom:14px"><div class="bd fbar" style="margin:0">' +
+    '<div class="card" id="lfilt" style="margin-bottom:14px"><div class="bd fbar" style="margin:0">' +
     '<label class="f">بحث<input class="inp" id="lq" type="search" placeholder="اسم، رمز، شاشة…"></label>' +
     '<label class="f">المستخدم<select class="inp" id="lu"><option value="">الكل</option></select></label>' +
     '<label class="f">النوع<select class="inp" id="lc"><option value="">كل الأنواع</option>' + LIVE_CATS.map(function (c) { return '<option value="' + c[0] + '">' + c[1] + '</option>'; }).join('') + '</select></label>' +
@@ -3693,11 +3696,16 @@ VIEWS.live = function (v) {
     '<button class="btn sec sm" id="lxl">' + ic('xls') + 'Excel</button><button class="btn ghost sm" id="lreset">ترتيب افتراضي</button></div></div></div>' +
     '<div id="lbody"></div><p class="muted" style="font-size:12px;margin-top:10px">اسحب عنوان أي بطاقة لترتيب الشاشة كما تريد — يُحفظ الترتيب لك. ' + (isAdmin() ? 'تظهر حركات كل المستخدمين.' : 'تظهر حركاتك أنت فقط؛ مدير النظام يرى حركات الجميع.') + '</p>';
   var body = $('#lbody');
+  var FULL = { sum: 1, sign: 1, kpi: 1 };
   var layout = function () {
-    var rest = order.filter(function (k) { return k !== 'kpi'; });
-    body.innerHTML = (order.indexOf('kpi') >= 0 ? W.kpi : '') + '<div class="lgrid"><div class="stack" id="lcol1">' + rest.filter(function (k, i) { return i % 2 === 0 || k === 'feed'; }).map(function (k) { return W[k]; }).join('') + '</div><div class="stack" id="lcol2">' + rest.filter(function (k, i) { return !(i % 2 === 0 || k === 'feed'); }).map(function (k) { return W[k]; }).join('') + '</div></div>';
-    var save = function () { order = ['kpi'].concat($$('.lwid', body).map(function (x) { return x.dataset.w; })); pref.order = order; LS.set(liveKey(), pref); };
-    [$('#lcol1'), $('#lcol2')].forEach(function (col) { dragSort(col, '.lwid', 'w', function () { save(); toast('حُفظ ترتيب الشاشة'); }); });
+    var lf0 = $('#lfilt'); if (lf0 && body.contains(lf0)) body.parentNode.insertBefore(lf0, body);
+    var top = order.filter(function (k) { return FULL[k] || (DASH[k] && DASH[k].full); }), rest = order.filter(function (k) { return top.indexOf(k) < 0; });
+    body.innerHTML = '<div class="stack" id="lfull" style="margin-bottom:14px">' + top.map(function (k) { return W[k]; }).join('') + '</div>' +
+      '<div class="lgrid"><div class="stack" id="lcol1">' + rest.filter(function (k, i) { return i % 2 === 0 || k === 'feed'; }).map(function (k) { return W[k]; }).join('') + '</div><div class="stack" id="lcol2">' + rest.filter(function (k, i) { return !(i % 2 === 0 || k === 'feed'); }).map(function (k) { return W[k]; }).join('') + '</div></div>';
+    var save = function () { order = $$('#lfull > .lwid, #lcol1 > .lwid, #lcol2 > .lwid', body).map(function (x) { return x.dataset.w; }); pref.order = order; LS.set(liveKey(), pref); };
+    [$('#lfull'), $('#lcol1'), $('#lcol2')].forEach(function (col) { dragSort(col, ':scope > .lwid', 'w', function () { save(); toast('حُفظ ترتيب الداش بورد'); }); });
+    Object.keys(DASH).forEach(function (k) { if (W[k]) try { DASH[k].fill(); } catch (e) { console.error(e); } });
+    var lf = $('#lfilt'), kw = $('[data-w="kpi"] .dsec', body); if (lf && kw) kw.insertAdjacentElement('afterend', lf);
     draw();
   };
   var fmtAgo = function (t) { var s = Math.max(0, Math.round((Date.parse(LIVE.now.replace(' ', 'T')) - Date.parse(t.replace(' ', 'T'))) / 1000)); return s < 60 ? 'قبل ' + s + ' ث' : s < 3600 ? 'قبل ' + Math.floor(s / 60) + ' د' : ''; };
@@ -3778,13 +3786,204 @@ VIEWS.live = function (v) {
   $('#lpause').onclick = function () { LIVE.paused = !LIVE.paused; this.textContent = LIVE.paused ? 'استئناف' : 'إيقاف مؤقت'; $('#lpulse').classList.toggle('off', LIVE.paused); $('#lpulse span').textContent = LIVE.paused ? 'متوقف' : 'مباشر · تحديث كل 3 ثوانٍ'; if (!LIVE.paused) tick(); };
   $('#lsave').onclick = function () { var n = (prompt('اسم هذا العرض:') || '').trim(); if (!n) return; saved[n.slice(0, 60)] = { q: st.q, user: st.user, cat: st.cat, range: st.range, sort: st.sort, dir: st.dir }; pref.views = saved; LS.set(liveKey(), pref); fillViews(); toast('حُفظ العرض'); };
   vs.onchange = function () { var x = saved[this.value]; if (!x) return; Object.assign(st, x); sync(); draw(); };
-  $('#lreset').onclick = function () { order = ['kpi', 'feed', 'chart', 'who', 'cats']; pref.order = order; LS.set(liveKey(), pref); layout(); };
+  $('#lreset').onclick = function () { order = DASH_DEFAULT.filter(function (k) { return W[k]; }); pref.order = order; LS.set(liveKey(), pref); layout(); };
   $('#lxl').onclick = function () { var f = filtered(); XL.save([{ name: 'الحركات', head: ['الوقت', 'المستخدم', 'البريد', 'الحركة', 'النوع', 'التفاصيل'], rows: f.map(function (x) { return [x[0], x[2], x[1], liveAct(x[3]), liveCat(x[3])[1], x[4]]; }) }], 'L-O_Live_' + (LIVE.now || '').replace(/[: ]/g, '-') + '.xlsx'); };
   layout();
   tick(); clock();
   var n = 0; LIVE.timer = setInterval(function () { clock(); if (++n % 3 === 0) tick(); }, 1000);
 };
-window.addEventListener('hashchange', function () { if (!/^#\/live/.test(location.hash)) clearInterval(LIVE.timer); });
+window.addEventListener('hashchange', function () { if (!/^#\/dashboard/.test(location.hash)) clearInterval(LIVE.timer); });
+VIEWS.dashboard = VIEWS.live;
+
+/* ================================================================ 4.0: dashboard sections, the ERP's structure, signing coverage */
+(function () {
+  var st = document.createElement('style');
+  st.textContent = [
+    '.dsum{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}','.t th{letter-spacing:normal!important}','#lfilt{margin:0 0 12px}',
+    '.dsc{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;gap:14px;align-items:center;text-decoration:none;color:var(--ink);transition:box-shadow .15s,transform .15s}',
+    'a.dsc:hover{box-shadow:0 8px 22px rgba(20,16,24,.1);transform:translateY(-1px)}',
+    '.dsc .di{flex:none;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;color:#fff;background:linear-gradient(160deg,var(--c1),var(--c2))}.dsc .di svg{width:22px;height:22px}',
+    '.dsc .dv{font:700 26px var(--f-num);line-height:1.1}.dsc .dv small{font-size:13px;color:var(--muted);font-weight:500}.dsc .dk{font-size:12.5px;color:var(--muted);margin-top:3px}',
+    '.dsec{margin:6px 0 10px;display:flex;align-items:center;gap:10px}.dsec h2{margin:0;font-family:var(--f-head);font-size:16px}.dsec .ln{flex:1;height:1px;background:var(--line)}',
+    '.cov{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;align-items:start}',
+    '.ring{display:flex;flex-direction:column;align-items:center;gap:12px;padding:6px 0}.ring svg{width:190px;height:190px}.ring .rl{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;font-size:13px;width:100%;max-width:240px}',
+    '.ring .sw{width:11px;height:11px;border-radius:3px;margin-top:3px}',
+    '.ctree td,.ctree th{white-space:nowrap}.ctree td.nm{white-space:normal;min-width:180px}.ctree tr.l0 td{font-weight:700;background:var(--surface2)}.ctree tr.l0 td.nm{font-family:var(--f-head)}',
+    '.ctree .ind{display:inline-block}.ctree .code{font:11px var(--f-num);color:var(--muted);margin-inline-start:6px}',
+    '.pbar{position:relative;height:8px;border-radius:99px;background:var(--line);overflow:hidden;min-width:110px;display:flex}.pbar i{display:block;height:100%}.pbar .ok{background:var(--ok)}.pbar .pd{background:var(--warn)}',
+    '.pct{font:600 12.5px var(--f-num);min-width:42px;display:inline-block;text-align:end}',
+    '.cact{display:flex;gap:4px;justify-content:flex-end}.cact .btn{padding:3px 8px;font-size:12px}',
+    '.ctool{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.ctool .seg button{font-size:12.5px}',
+    '.erpsrc{font-size:11.5px;color:var(--muted)}',
+    '.seg{display:inline-flex;border:1px solid var(--line2);border-radius:9px;overflow:hidden}.seg button{border:0;background:var(--surface);padding:6px 12px;font:inherit;color:var(--ink);cursor:pointer}.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}',
+    '@media (max-width:900px){.cov{grid-template-columns:minmax(0,1fr)}.ctree .hm{display:none}}'
+  ].join('\n');
+  document.head.appendChild(st);
+})();
+
+/* ---------------------------------------------------------------- the ERP's structure (departments and divisions, in the ERP's order) */
+var ORG = null, ORG_P = null;
+function loadOrg(force) {
+  if (ORG && !force) return Promise.resolve(ORG);
+  if (ORG_P && !force) return ORG_P;
+  ORG_P = api('erpOrg', { refresh: !!force }).then(function (r) { ORG = r; return r; }, function () { ORG = { configured: false }; return ORG; });
+  return ORG_P;
+}
+function empNode(e) {
+  if (!ORG || !ORG.configured) return 'P' + empDept(e);
+  return ORG.jdDept[e[2]] || ORG.portalDept[empDept(e)] || '?';
+}
+/* ordered rows: [{key, name, code, level, emps:[...]}] — the ERP tree, or the portal's departments when the ERP is not linked */
+function orgRows(emps, keepEmpty) {
+  var by = {}; emps.forEach(function (e) { var k = empNode(e); (by[k] = by[k] || []).push(e); });
+  var rows = [];
+  if (!ORG || !ORG.configured) {
+    S.data.depts.forEach(function (d) { var l = by['P' + d.no] || []; if (l.length || keepEmpty) rows.push({ key: 'P' + d.no, name: d.ar || d.en, code: d.en || '', level: 0, emps: l, all: l }); });
+  } else {
+    var kids = {}; ORG.depts.forEach(function (d) { (kids[d.parent || ''] = kids[d.parent || ''] || []).push(d); });
+    Object.keys(kids).forEach(function (k) { kids[k].sort(function (a, b) { return a.code.localeCompare(b.code); }); });
+    var walk = function (d, lvl) {
+      var own = by[d.code] || [], sub = [];
+      var start = rows.length; rows.push(null);
+      (kids[d.code] || []).forEach(function (c) { sub = sub.concat(walk(c, lvl + 1)); });
+      var all = own.concat(sub);
+      if (all.length || keepEmpty) rows[start] = { key: d.code, name: d.name, code: d.code, level: lvl, emps: own, all: all };
+      else rows.splice(start, rows.length - start);
+      return all;
+    };
+    (kids[''] || []).forEach(function (d) { walk(d, 0); });
+  }
+  var lost = by['?'] || []; if (lost.length) rows.push({ key: '?', name: 'غير مربوط بالهيكل بعد', code: '', level: 0, emps: lost, all: lost });
+  return rows.filter(Boolean);
+}
+
+/* ---------------------------------------------------------------- signing coverage: who has a signed JD (approved), waiting review, or nothing */
+var SIGNED = null;
+function loadSigned(force) {
+  if (role() === 'auditor') return Promise.resolve([]);
+  if (SIGNED && !force) return Promise.resolve(SIGNED);
+  return api('signedList').then(function (r) { SIGNED = r.items || []; return SIGNED; });
+}
+function covOf(items, kind) {
+  var m = {}; items.forEach(function (x) { if (!x.empId || (kind && x.kind !== kind)) return; var c = m[x.empId] = m[x.empId] || { ok: 0, pd: 0, rj: 0, docs: [] }; if (x.st === 'approved') c.ok++; else if (x.st === 'pending') c.pd++; else c.rj++; c.docs.push(x); });
+  return m;
+}
+function covState(c) { return !c ? 'none' : c.ok ? 'ok' : c.pd ? 'pd' : 'none'; }
+function ringSVG(ok, pd, none) {
+  var tot = ok + pd + none || 1, R = 70, C = 2 * Math.PI * R, segs = [[ok, 'var(--ok)'], [pd, 'var(--warn)'], [none, 'var(--line2)']], off = 0;
+  var arcs = segs.map(function (s) { var len = s[0] / tot * C, a = '<circle cx="95" cy="95" r="' + R + '" fill="none" stroke="' + s[1] + '" stroke-width="22" stroke-dasharray="' + len + ' ' + (C - len) + '" stroke-dashoffset="' + (-off) + '" transform="rotate(-90 95 95)"/>'; off += len; return s[0] ? a : ''; }).join('');
+  return '<svg viewBox="0 0 190 190" role="img" aria-label="نسبة التوقيع">' + '<circle cx="95" cy="95" r="' + R + '" fill="none" stroke="var(--surface2)" stroke-width="22"/>' + arcs +
+    '<text x="95" y="92" text-anchor="middle" style="font:700 30px var(--f-num);fill:var(--ink)">' + Math.round(ok / tot * 100) + '%</text><text x="95" y="116" text-anchor="middle" style="font:12px var(--f-body);fill:var(--muted)">وقّعوا</text></svg>';
+}
+function coverageHTML(id) {
+  return '<div class="ctool"><div class="seg" id="' + id + 'k"><button data-k="jd" aria-pressed="true">الوصف الوظيفي</button><button data-k="eval" aria-pressed="false">استمارة التقييم</button><button data-k="" aria-pressed="false">أي مستند</button></div>' +
+    '<label class="f" style="margin:0;min-width:200px"><input class="inp" id="' + id + 'q" type="search" placeholder="فلترة الأقسام والشعب…" style="height:34px"></label>' +
+    '<label style="display:flex;gap:6px;align-items:center;font-size:12.5px"><input type="checkbox" id="' + id + 'e"> إظهار الأقسام الفارغة</label>' +
+    '<span class="erpsrc" id="' + id + 's"></span><span class="grow"></span><button class="btn sec sm" id="' + id + 'x">' + ic('xls') + 'Excel</button><button class="btn ghost sm" id="' + id + 'r" title="تحديث الهيكل من الـ ERP">' + ic('refresh') + '</button></div>' +
+    '<div class="cov"><div class="ring" id="' + id + 'g"></div><div class="tw" style="max-height:520px;overflow:auto"><div id="' + id + 't"><div class="loading"><div class="spin"></div></div></div></div></div>';
+}
+function bindCoverage(box, id) {
+  var kind = 'jd', q = '', showEmpty = false, items = [], rowsCache = [];
+  var draw = function () {
+    var emps = S.data.emps, cov = covOf(items, kind);
+    var ok = 0, pd = 0, none = 0; emps.forEach(function (e) { var s = covState(cov[e[0]]); if (s === 'ok') ok++; else if (s === 'pd') pd++; else none++; });
+    $('#' + id + 'g', box).innerHTML = ringSVG(ok, pd, none) + '<div class="rl"><span class="sw" style="background:var(--ok)"></span><span>وقّعوا واعتُمد</span><b class="num">' + ok + '</b>' +
+      '<span class="sw" style="background:var(--warn)"></span><span>بانتظار المراجعة</span><b class="num">' + pd + '</b><span class="sw" style="background:var(--line2)"></span><span>المتبقي (لم يوقّعوا)</span><b class="num">' + none + '</b>' +
+      '<span></span><span class="muted">مجموع الموظفين</span><b class="num">' + emps.length + '</b></div>';
+    var w = foldQ(q).split(' ').filter(Boolean);
+    rowsCache = orgRows(emps, showEmpty);
+    var rows = rowsCache.filter(function (r) { return !w.length || w.every(function (x) { return foldQ(r.name + ' ' + r.code).indexOf(x) >= 0; }); });
+    $('#' + id + 't', box).innerHTML = '<table class="t ctree"><thead><tr><th>القسم / الشعبة</th><th class="num">الموظفون</th><th class="num">وقّعوا</th><th class="num hm">بانتظار</th><th class="num">المتبقي</th><th>التقدّم</th><th></th></tr></thead><tbody>' +
+      rows.map(function (r, i) {
+        var a = 0, p = 0; r.all.forEach(function (e) { var s = covState(cov[e[0]]); if (s === 'ok') a++; else if (s === 'pd') p++; });
+        var n = r.all.length, rest = n - a - p, pc = n ? Math.round(a / n * 100) : 0;
+        return '<tr class="l' + Math.min(r.level, 1) + '"><td class="nm"><span class="ind" style="width:' + (r.level * 18) + 'px"></span>' + (r.level ? '↳ ' : '') + esc(r.name) + (r.code && r.key !== '?' ? '<span class="code">' + esc(r.code) + '</span>' : '') + '</td>' +
+          '<td class="num">' + n + '</td><td class="num" style="color:var(--ok)"><b>' + a + '</b></td><td class="num hm" style="color:var(--warn)">' + p + '</td><td class="num"><b>' + rest + '</b></td>' +
+          '<td><div style="display:flex;gap:8px;align-items:center"><div class="pbar"><i class="ok" style="width:' + (n ? a / n * 100 : 0) + '%"></i><i class="pd" style="width:' + (n ? p / n * 100 : 0) + '%"></i></div><span class="pct">' + pc + '%</span></div></td>' +
+          '<td><div class="cact"><button class="btn sec" data-cd="' + i + '" title="الوثائق الموقّعة في هذا القسم"' + (a + p ? '' : ' disabled') + '>الوثائق</button><button class="btn ghost" data-cn="' + i + '" title="من لم يوقّع"' + (rest ? '' : ' disabled') + '>المتبقون</button></div></td></tr>';
+      }).join('') + '</tbody></table>' + (rows.length ? '' : '<div class="empty" style="padding:16px">لا أقسام بهذه الفلترة</div>');
+    $('#' + id + 't', box).dataset.rows = '';
+    $('#' + id + 't', box)._rows = rows; $('#' + id + 't', box)._cov = cov;
+    $('#' + id + 's', box).textContent = ORG && ORG.configured ? 'الترتيب والهيكل من الـ ERP' + (ORG.at ? ' — ' + ORG.at.slice(0, 16) : '') + (ORG.stale ? ' (نسخة محفوظة)' : '') : 'الـ ERP غير مربوط: الترتيب حسب أقسام البوابة';
+  };
+  var kindLabel = function () { return kind === 'jd' ? 'الوصف الوظيفي' : kind === 'eval' ? 'استمارة التقييم' : 'أي مستند'; };
+  box.addEventListener('click', function (e) {
+    var k = e.target.closest('[data-k]'); if (k && k.closest('#' + id + 'k')) { kind = k.dataset.k; $$('#' + id + 'k button', box).forEach(function (b) { b.setAttribute('aria-pressed', b === k); }); draw(); return; }
+    var t = $('#' + id + 't', box), d = e.target.closest('[data-cd],[data-cn]'); if (!d) return;
+    var r = t._rows[+(d.dataset.cd || d.dataset.cn)], cov = t._cov;
+    if (d.dataset.cd) {
+      var docs = []; r.all.forEach(function (em) { var c = cov[em[0]]; if (c) c.docs.forEach(function (x) { if (x.st !== 'rejected') docs.push(x); }); });
+      docs.sort(function (a, b) { return a.empName.localeCompare(b.empName, 'ar'); });
+      modal('<div class="mbox"><div class="card"><div class="hd"><h2>الوثائق الموقّعة — ' + esc(r.name) + '</h2><span class="en">' + kindLabel() + ' · ' + docs.length + '</span></div><div class="bd"><div class="tw" style="max-height:60vh;overflow:auto"><table class="t"><thead><tr><th>الموظف</th><th>الملف</th><th>الحالة</th><th>رُفع</th><th></th></tr></thead><tbody>' +
+        docs.map(function (x) { return '<tr><td><b>' + esc(x.empName) + '</b><div class="muted num" style="font-size:11.5px">' + esc(profileOf(x.empId).empno || x.empId) + '</div></td><td>' + esc(x.file) + '<div class="muted" style="font-size:11.5px">' + (x.kind === 'jd' ? 'وصف وظيفي' : x.kind === 'eval' ? 'استمارة تقييم ' + esc(x.period || '') : 'أخرى') + '</div></td><td>' + (x.st === 'approved' ? '<span class="pill r3">معتمد</span>' : '<span class="pill r1">بانتظار المراجعة</span>') + '</td><td class="num" style="font-size:12px">' + esc(String(x.at).slice(0, 16)) + '<div class="muted">' + esc(x.by || '') + '</div></td><td><button class="btn sec sm" data-open="' + esc(x.id) + '">فتح</button></td></tr>'; }).join('') +
+        '</tbody></table></div><div class="actions" style="margin-top:10px"><a class="btn ghost" href="#/signed">شاشة الوثائق الموقّعة</a><button class="btn sec" data-close>إغلاق</button></div></div></div></div>');
+      $('#modal').addEventListener('click', function (ev) { var b = ev.target.closest('[data-open]'); if (!b) return; b.disabled = true; openSigned(b.dataset.open).then(function () { b.disabled = false; }); });
+    } else {
+      var rest = r.all.filter(function (em) { return covState(cov[em[0]]) === 'none'; }).sort(function (a, b) { return a[1].localeCompare(b[1], 'ar'); });
+      modal('<div class="mbox"><div class="card"><div class="hd"><h2>لم يوقّعوا بعد — ' + esc(r.name) + '</h2><span class="en">' + kindLabel() + ' · ' + rest.length + '</span></div><div class="bd"><div class="tw" style="max-height:60vh;overflow:auto"><table class="t"><thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>المسمى</th><th>الفرع</th></tr></thead><tbody>' +
+        rest.map(function (em) { var p = profileOf(em[0]), j = JOB[em[2]] || {}; return '<tr><td><a href="#/emp/' + encodeURIComponent(em[0]) + '" data-close><b>' + esc(em[1]) + '</b></a></td><td class="num">' + esc(p.empno || em[0]) + '</td><td>' + esc(p.title || j.ar || '') + '<div class="muted num" style="font-size:11px">' + esc(jcode(em[2])) + '</div></td><td>' + esc(em[4] || '') + '</td></tr>'; }).join('') +
+        '</tbody></table></div><div class="actions" style="margin-top:10px"><button class="btn sec" id="cnx">' + ic('xls') + 'Excel</button><button class="btn sec" data-close>إغلاق</button></div></div></div></div>');
+      $('#cnx').onclick = function () { XL.save([{ name: 'لم يوقّعوا', head: ['الموظف', 'الرقم الوظيفي', 'رمز البوابة', 'المسمى', 'رمز الوظيفة', 'الفرع', 'القسم'], rows: rest.map(function (em) { var p = profileOf(em[0]), j = JOB[em[2]] || {}; return [em[1], p.empno || '', em[0], p.title || j.ar || '', jcode(em[2]), em[4] || '', r.name]; }) }], 'L-O_Unsigned_' + r.name.replace(/\s+/g, '_') + '.xlsx'); };
+    }
+  });
+  $('#' + id + 'q', box).oninput = function () { q = this.value; draw(); };
+  $('#' + id + 'e', box).onchange = function () { showEmpty = this.checked; draw(); };
+  $('#' + id + 'r', box).onclick = function () { var b = this; b.disabled = true; Promise.all([loadOrg(true), loadSigned(true)]).then(function (r) { items = r[1]; draw(); b.disabled = false; toast('حُدّث الهيكل والوثائق'); }); };
+  $('#' + id + 'x', box).onclick = function () {
+    var cov = covOf(items, kind), rows = orgRows(S.data.emps, showEmpty);
+    XL.save([{ name: 'التغطية حسب القسم', head: ['المستوى', 'القسم / الشعبة', 'الرمز', 'الموظفون', 'وقّعوا', 'بانتظار المراجعة', 'المتبقي', 'النسبة %'], rows: rows.map(function (r) { var a = 0, p = 0; r.all.forEach(function (e) { var s = covState(cov[e[0]]); if (s === 'ok') a++; else if (s === 'pd') p++; }); return [r.level ? 'شعبة' : 'قسم', r.name, r.code, r.all.length, a, p, r.all.length - a - p, r.all.length ? Math.round(a / r.all.length * 100) : 0]; }) },
+      { name: 'الموظفون', head: ['الموظف', 'الرقم الوظيفي', 'رمز البوابة', 'القسم في الـ ERP', 'الحالة', 'عدد الوثائق'], rows: S.data.emps.map(function (e) { var c = cov[e[0]], s = covState(c), n = (rows.filter(function (r) { return r.emps.indexOf(e) >= 0; })[0] || {}).name || ''; return [e[1], profileOf(e[0]).empno || '', e[0], n, s === 'ok' ? 'وقّع' : s === 'pd' ? 'بانتظار المراجعة' : 'لم يوقّع', c ? c.docs.length : 0]; }) }],
+      'L-O_Signing_Coverage_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+  };
+  Promise.all([loadOrg(), loadSigned()]).then(function (r) { items = r[1]; draw(); }).catch(function (e) { $('#' + id + 't', box).innerHTML = '<div class="empty">' + esc(e.message || 'تعذّر التحميل') + '</div>'; });
+}
+function openSigned(id) {
+  return api('signedGet', { id: id }).then(function (r) {
+    var d = r.data, mime = d.slice(5, d.indexOf(';')), bin = atob(d.split(',')[1]), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    var url = URL.createObjectURL(new Blob([u], { type: mime })), w = window.open(url, '_blank'); if (!w) saveBlob(new Blob([u], { type: mime }), r.item.file || id);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  }).catch(function (e) { toast(e.message); });
+}
+
+/* ---------------------------------------------------------------- dashboard sections (shown inside the dashboard, draggable like the rest) */
+var DASH = {
+  sum: { full: true, ok: function () { return role() !== 'auditor'; }, html: function () { return '<div class="lwid" data-w="sum"><div class="dsec hd"><h2>نظرة عامة</h2><span class="ln"></span></div><div class="dsum" id="dsum"></div></div>'; },
+    fill: function () {
+      var d = S.data, depts = myDepts(), emps = d.emps.filter(function (e) { return depts.indexOf(empDept(e)) >= 0; }), curP = String(Y), done = {};
+      S.evals.forEach(function (e) { if (e.period.indexOf(curP) >= 0) done[e.emp.id] = 1; });
+      var card = function (href, icon, c, v, k) { return '<a class="dsc" href="' + href + '"><span class="di" style="--c1:' + c[0] + ';--c2:' + c[1] + '">' + ic(icon) + '</span><span><span class="dv">' + v + '</span><div class="dk">' + k + '</div></span></a>'; };
+      var html = card('#/jd', 'jd', ['#E15532', '#B53A1D'], d.jobs.length, 'وصف وظيفي · Job descriptions') + card('#/emp', 'emp', ['#2D7FC1', '#1E4F86'], emps.length, isAdmin() ? 'موظف فعّال · Active staff' : 'موظف في أقسامك') +
+        card('#/kpi', 'kpi', ['#C98A12', '#8E5F07'], d.jobs.reduce(function (s, j) { return s + j.b.kpis.length; }, 0), 'مؤشر أداء · KPIs') +
+        card('#/eval', 'eval', ['#1E9E6A', '#14694A'], Object.keys(done).length + ' <small>/ ' + emps.length + '</small>', 'قيّمتهم في ' + curP + ' · Evaluated') +
+        '<a class="dsc" href="#/signed" id="dsumsig"><span class="di" style="--c1:#7A5BC2;--c2:#4E3787">' + ic('up') + '</span><span><span class="dv">…</span><div class="dk">وقّعوا الوصف الوظيفي</div></span></a>' +
+        (isAdmin() ? card('#/inbox', 'inbox', ['#3B4A63', '#222C3D'], S.unread || 0, 'تقييم غير مقروء') : card('#/box', 'inbox', ['#3B4A63', '#222C3D'], S.boxUnread || 0, 'جديد في الوارد'));
+      $('#dsum').innerHTML = html;
+      loadSigned().then(function (items) { var cov = covOf(items, 'jd'), ok = emps.filter(function (e) { return covState(cov[e[0]]) === 'ok'; }).length, el = $('#dsumsig .dv'); if (el) el.innerHTML = ok + ' <small>/ ' + emps.length + '</small>'; }).catch(function () { var el = $('#dsumsig .dv'); if (el) el.textContent = '—'; });
+    } },
+  sign: { full: true, ok: function () { return role() !== 'auditor'; }, html: function () { return '<div class="card lwid" data-w="sign"><div class="hd"><h2>تغطية توقيع الأوصاف والاستمارات</h2><span class="en">حسب الهيكل التنظيمي في الـ ERP</span></div><div class="bd" id="dsign">' + coverageHTML('cv') + '</div></div>'; },
+    fill: function () { bindCoverage($('#dsign'), 'cv'); } },
+  evalp: { ok: function () { return role() !== 'auditor' && role() !== 'ops'; }, html: function () { return '<div class="card lwid" data-w="evalp"><div class="hd"><h2>تقدّم التقييم</h2><span class="en">' + Y + '</span></div><div class="bd bars" id="devalp"></div></div>'; },
+    fill: function () {
+      var depts = myDepts(), emps = S.data.emps.filter(function (e) { return depts.indexOf(empDept(e)) >= 0; }), done = {};
+      S.evals.forEach(function (e) { if (e.period.indexOf(String(Y)) >= 0) done[e.emp.id] = 1; });
+      var draw = function () { $('#devalp').innerHTML = orgRows(emps, false).filter(function (r) { return r.level === 0; }).map(function (r) { var n = r.all.filter(function (e) { return done[e[0]]; }).length; return '<div class="bar" style="grid-template-columns:150px minmax(0,1fr) 54px"><span>' + esc(r.name) + '</span><div class="track"><div class="fill" style="width:' + (r.all.length ? n / r.all.length * 100 : 0) + '%"></div></div><span class="num">' + n + '/' + r.all.length + '</span></div>'; }).join('') || '<div class="muted">—</div>'; };
+      draw(); loadOrg().then(function () { if ($('#devalp')) draw(); });
+    } },
+  quick: { ok: function () { return true; }, html: function () { return '<div class="card lwid" data-w="quick"><div class="hd"><h2>اختصارات</h2><span class="en">Quick actions</span></div><div class="bd grid" id="dquick"></div></div>'; },
+    fill: function () { var l = myApps().filter(function (a) { return !a.href && a.id !== 'dash'; }).slice(0, 6); $('#dquick').innerHTML = l.map(function (a) { return quick('#/' + a.tabs[0][0], a.icon, a.ar, a.sm); }).join(''); } }
+};
+var DASH_DEFAULT = ['sum', 'sign', 'kpi', 'feed', 'chart', 'evalp', 'quick', 'who', 'cats'];
+
+/* the signed documents screen: the same coverage, by the ERP structure, above the library */
+var _signed0 = VIEWS.signed;
+VIEWS.signed = function (v, arg, q) {
+  SIGNED = null;
+  _signed0(v, arg, q);
+  if (role() === 'auditor' || !$('#sdz', v)) return;
+  $('#sdz', v).insertAdjacentHTML('beforebegin', '<div class="card" id="sgcov" style="margin-bottom:14px"><div class="hd"><h2>من وقّع ومن بقي — حسب القسم</h2><span class="en">الهيكل والترتيب من الـ ERP</span></div><div class="bd">' + coverageHTML('sv') + '</div></div>');
+  bindCoverage($('#sgcov'), 'sv');
+  if (q && q.dept) { var t = 0, iv = setInterval(function () { var s = $('#sgzd'); if ((s && s.querySelector('option[value="' + q.dept + '"]')) || ++t > 20) { clearInterval(iv); if (s) { s.value = q.dept; s.dispatchEvent(new Event('change')); } } }, 250); }
+};
 
 boot();
 })();
