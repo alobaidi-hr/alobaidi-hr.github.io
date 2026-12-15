@@ -1,2 +1,3 @@
 node_modules/
 .netlify/
+server/api.bundle.mjs
