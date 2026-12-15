@@ -826,7 +826,7 @@ const R = {
     await setJSON('trash', t); await setJSON('evals', all); await logVisit(me.email, me.u.name, 'eval-delete', id + (reason ? ' ' + reason.slice(0, 60) : '')); return {};
   },
   async saveJob({ token, job, isNew }) {
-    await loadData(); const j = cleanJob(job || {}); await editor(token, 'jd', [j.dept, JOBS[j.code] && JOBS[j.code].dept]);
+    await loadData(); const j = cleanJob(job || {}); const meJ = await editor(token, 'jd', [j.dept, JOBS[j.code] && JOBS[j.code].dept]);
     if (!/^[A-Z0-9][A-Z0-9-]{1,19}$/.test(j.code)) err('invalid', 'رمز الوظيفة غير صالح (أحرف إنجليزية وأرقام وشرطة، مثل LO-HR-05)');
     if (!SEED.depts.some((d) => d.no === j.dept)) err('invalid', 'اختر القسم');
     if (!j.ar && !j.en) err('invalid', 'اكتب المسمى الوظيفي');
@@ -844,6 +844,7 @@ const R = {
     const ed = await getJSON('edits', {}); ed.jobs = ed.jobs || {}; ed.jobs[j.code] = j;
     if (newLink) { const a = await auth(token); ed.jobMap = { ...(ed.jobMap || {}), [j.code]: { erp: newLink.code, name: newLink.name, dept: newLink.dept, old: j.code, method: 'new_jd', at: now(), by: a.u.name } }; }
     await setJSON('edits', ed);
+    await logVisit(meJ.email, meJ.u ? meJ.u.name : meJ.email, isNew ? 'jd-new' : 'jd-save', j.code + ' ' + (j.ar || j.en));
     return { job: j };
   },
   async deleteJob({ token, code }) {
@@ -886,14 +887,15 @@ const R = {
     pf.history = pf.history.slice(-50); ed.profiles[e[0]] = pf;
     await setJSON('edits', ed);
     if (renamed) { Object.assign(renamed, await renameStored(e[0], old[1], e[1])); await logVisit(me.email, me.u ? me.u.name : me.email, 'emp-rename', e[0] + ': ' + old[1] + ' > ' + e[1]); }
+    else await logVisit(me.email, me.u ? me.u.name : me.email, isNew ? 'emp-new' : 'emp-save', e[0] + ' ' + e[1]);
     return { emp: e, profile: pf, renamed };
   },
   async deleteEmp({ token, id }) {
     await loadData(); const old = SEED.emps.find((x) => x[0] === id); if (!old) err('not_found', 'الموظف غير موجود');
-    await editor(token, 'emp', [empDept(old)]);
+    const meD = await editor(token, 'emp', [empDept(old)]);
     const ed = await getJSON('edits', {}); ed.emps = ed.emps || {};
     if (BASE.emps.some((x) => x[0] === id)) ed.emps[id] = null; else delete ed.emps[id];
-    await setJSON('edits', ed); return {};
+    await setJSON('edits', ed); await logVisit(meD.email, meD.u ? meD.u.name : meD.email, 'emp-delete', id + ' ' + old[1]); return {};
   },
   async saveDept({ token, dept, isNew }) {
     await admin(token); await loadData(); const s = (v) => String(v == null ? '' : v).trim().slice(0, 150);
@@ -901,7 +903,9 @@ const R = {
     if (!isNew && !SEED.depts.some((d) => d.no === no)) err('not_found', 'القسم غير موجود');
     const d = { no, en: s(dept.en), ar: s(dept.ar), head: s(dept.head), head_ar: s(dept.head_ar), rep: s(dept.rep), rep_ar: s(dept.rep_ar) };
     if (!d.ar && !d.en) err('invalid', 'اكتب اسم القسم');
-    const ed = await getJSON('edits', {}); ed.depts = ed.depts || {}; ed.depts[String(no)] = d; await setJSON('edits', ed); return { dept: d };
+    const ed = await getJSON('edits', {}); ed.depts = ed.depts || {}; ed.depts[String(no)] = d; await setJSON('edits', ed);
+    { const a = await auth(token); await logVisit(a.email, a.u.name, 'dept-save', no + ' ' + (d.ar || d.en)); }
+    return { dept: d };
   },
   async setPhoto({ token, id, photo }) {
     await loadData(); const e = SEED.emps.find((x) => x[0] === id); if (!e) err('not_found', 'الموظف غير موجود');
@@ -1506,6 +1510,13 @@ const R = {
   async deleteUser({ token, email }) {
     const me = await admin(token); email = lower(email); if (email === me.email) err('invalid', 'لا يمكنك حذف حسابك');
     delete me.all[email]; await setJSON('users', me.all); return {};
+  },
+  /* live screen: the newest actions after `since` (a 'YYYY-MM-DD HH:MM:SS' Baghdad time). Admin sees everyone; others only themselves. */
+  async liveFeed({ token, since, limit }) {
+    const { email, u } = await auth(token), all = u.role === 'admin';
+    const v = await getJSON('visits', []), s = String(since || ''), n = Math.min(Number(limit) || 600, 2000), out = [];
+    for (let i = v.length - 1; i >= 0 && out.length < n; i--) { const x = v[i]; if (s && x[0] < s) break; if (all || x[1] === email) out.push(x); }
+    return { now: now(), all, visits: out };
   },
   async listVisits({ token, limit }) { await admin(token); const v = await getJSON('visits', []); return { visits: v.slice(-Math.min(Number(limit) || 400, 2000)).reverse() }; },
   async saveSettings({ token, settings: d = {} }) {
