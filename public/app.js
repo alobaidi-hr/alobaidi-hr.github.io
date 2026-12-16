@@ -2800,7 +2800,7 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.1.0';
+var APP_VERSION = '4.2.0';
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
 var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
@@ -4050,18 +4050,17 @@ function bindPrefs(box) {
     var p = myPrefs(), perm = typeof Notification === 'undefined' ? 'none' : Notification.permission;
     var tg = function (id, on, t, small) { return '<label class="tg"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><span class="tx">' + t + (small ? '<small>' + small + '</small>' : '') + '</span></label>'; };
     $('#nprefs', box).innerHTML =
-      tg('np_on', p.on, 'تفعيل الإشعارات', isAdmin() ? 'كل حركة في النظام من كل المستخدمين تظهر في الجرس أعلى الشاشة.' : 'حركاتك ونتائجك تظهر في الجرس أعلى الشاشة. حركات كل المستخدمين لمدير النظام.') +
-      tg('np_pop', p.popup, 'إشعار منبثق على الجهاز', perm === 'denied' ? 'المتصفح يمنع الإشعارات لهذا الموقع: اسمح بها من إعدادات المتصفح.' : perm === 'none' ? 'هذا المتصفح لا يدعم الإشعارات.' : 'يظهر حتى لو كانت نافذة النظام في الخلفية.') +
+      tg('np_on', p.on, 'تفعيل الإشعارات', isAdmin() ? 'ما ينتظر إجراءك (الاستمارات والمستندات) وكل حركة في النظام من كل المستخدمين تظهر في الجرس أعلى الشاشة، ومحفوظة لحسابك على كل أجهزتك.' : 'ما ينتظر إجراءك (اعتماد استمارة، إعادة للتعديل، نتيجة مراجعة مستند) يظهر في الجرس أعلى الشاشة، ومحفوظ لحسابك على كل أجهزتك.') +
+      tg('np_pop', p.popup, 'إشعار منبثق على الجهاز (مثل الهاتف)', perm === 'denied' ? 'المتصفح يمنع الإشعارات لهذا الموقع: اسمح بها من إعدادات المتصفح.' : perm === 'none' ? 'هذا المتصفح لا يدعم الإشعارات.' : 'يظهر حتى لو كانت نافذة النظام في الخلفية.') +
       tg('np_snd', p.sound, 'صوت تنبيه', '') +
-      tg('np_mine', p.mine, 'إظهار حركاتي أنا أيضاً', '') +
-      '<div style="padding:8px 0"><div style="font-size:13.5px">أنواع الحركات</div><div class="ncats">' + LIVE_CATS.map(function (c) { return '<button class="chip" data-nc="' + c[0] + '" aria-pressed="' + (p.cats.indexOf(c[0]) >= 0) + '">' + c[1] + '</button>'; }).join('') + '</div></div>' +
+      '<div style="padding:8px 0"><div style="font-size:13.5px">أنواع الحركات في «الكل» <small class="muted">(ما يحتاج إجراءك يصل دائماً)</small></div><div class="ncats">' + LIVE_CATS.map(function (c) { return '<button class="chip" data-nc="' + c[0] + '" aria-pressed="' + (p.cats.indexOf(c[0]) >= 0) + '">' + c[1] + '</button>'; }).join('') + '</div></div>' +
       '<label class="f" style="max-width:220px">الفحص كل<select class="inp" id="np_ev">' + [5, 10, 30, 60].map(function (s) { return '<option value="' + s + '"' + (p.every === s ? ' selected' : '') + '>' + s + ' ثانية</option>'; }).join('') + '</select></label>' +
       '<div class="actions" style="margin-top:10px"><button class="btn sec sm" id="np_test">إشعار تجريبي</button></div>';
     var save = function () {
       var cats = $$('[data-nc]', box).filter(function (c) { return c.getAttribute('aria-pressed') === 'true'; }).map(function (c) { return c.dataset.nc; });
-      savePrefs({ on: $('#np_on', box).checked, popup: $('#np_pop', box).checked, sound: $('#np_snd', box).checked, mine: $('#np_mine', box).checked, cats: cats, every: +$('#np_ev', box).value });
+      savePrefs({ on: $('#np_on', box).checked, popup: $('#np_pop', box).checked, sound: $('#np_snd', box).checked, mine: false, cats: cats, every: +$('#np_ev', box).value });
     };
-    ['#np_on', '#np_snd', '#np_mine', '#np_ev'].forEach(function (k) { $(k, box).onchange = function () { save(); toast('حُفظت إعدادات الإشعارات'); }; });
+    ['#np_on', '#np_snd', '#np_ev'].forEach(function (k) { $(k, box).onchange = function () { save(); toast('حُفظت إعدادات الإشعارات'); }; });
     $('#np_pop', box).onchange = function () {
       var el = this; if (!el.checked || typeof Notification === 'undefined') { save(); return; }
       Notification.requestPermission().then(function (r) { if (r !== 'granted') { el.checked = false; toast('لم يسمح المتصفح بالإشعارات'); } save(); drawN(); });
@@ -4085,61 +4084,82 @@ VIEWS.settings = function (v, a, q) {
 /* ---------------------------------------------------------------- the bell: every action in the system (admin: everyone; others: their own) */
 LIVE_ACT.test = 'إشعار تجريبي';
 var NOTIF = (function () {
-  var timer = null, since = '', list = [], seen = '', cat = '', audio = null;
-  var seenKey = function () { return 'nseen-' + (S.user ? S.user.email : ''); };
-  var allowed = function (x, p) { return (p.mine || x[1] !== S.user.email) && p.cats.indexOf(liveCat(x[3])[0]) >= 0; };
-  var unread = function () { var p = myPrefs(); return list.filter(function (x) { return x[0] > seen && allowed(x, p); }).length; };
-  var badge = function () { var b = $('#nbadge'); if (!b) return; var n = unread(); b.hidden = !n; b.textContent = n > 99 ? '99+' : n; document.title = (n ? '(' + n + ') ' : '') + document.title.replace(/^\(\d+\+?\) /, ''); };
+  /* like the ERP: notifications stored on the server for each person (read on every device); «تحتاج إجراءك» for what waits on you, «الكل» for everything */
+  var timer = null, items = [], known = null, tab = 'task', cat = '', audio = null;
+  var labelOf = function (n) { return n.t || ((n.by ? n.by + ' — ' : '') + liveAct(n.a || '')); };
+  var allowed = function (n, p) { return n.k === 'task' || p.cats.indexOf(liveCat(n.a || 'x')[0]) >= 0; };
+  var counts = function () { var p = myPrefs(), u = items.filter(function (n) { return !n.read && allowed(n, p); }); return { all: u.length, task: u.filter(function (n) { return n.k === 'task'; }).length }; };
+  var badge = function () {
+    var b = $('#nbadge'); if (!b) return; var c = counts();
+    b.hidden = !c.all; b.textContent = c.all > 99 ? '99+' : c.all; b.style.background = c.task ? '' : 'var(--muted)';
+    document.title = (c.all ? '(' + c.all + ') ' : '') + document.title.replace(/^\(\d+\+?\) /, '');
+  };
   var beep = function () { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); var o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(.08, audio.currentTime); g.gain.exponentialRampToValueAtTime(.0001, audio.currentTime + .35); o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + .36); } catch (e) {} };
   var show = function (fresh, test) {
-    var p = myPrefs(); if (!test) fresh = fresh.filter(function (x) { return allowed(x, p); }); if (!fresh.length) return;
+    var p = myPrefs(); if (!test) fresh = fresh.filter(function (n) { return allowed(n, p); }); if (!fresh.length) return;
     var bell = $('#nbell'); if (bell) { bell.classList.remove('ring'); void bell.offsetWidth; bell.classList.add('ring'); }
     if (p.sound || test) beep();
+    var task = fresh.filter(function (n) { return n.k === 'task'; });
     if ((p.popup || test) && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      var x = fresh[0], n = new Notification(fresh.length > 1 ? fresh.length + ' حركات جديدة في النظام' : x[2] + ' — ' + liveAct(x[3]), { body: fresh.length > 1 ? fresh.slice(0, 3).map(function (y) { return y[2] + ': ' + liveAct(y[3]); }).join('\n') : (x[4] || x[0].slice(11)), tag: 'lo-hr', icon: shieldSrc() });
-      n.onclick = function () { window.focus(); location.hash = '#/dashboard'; n.close(); };
-    } else if (test) toast('إشعار تجريبي — الجرس والصوت يعملان. الإشعار المنبثق يحتاج سماح المتصفح.');
+      var x = task[0] || fresh[0], nn = new Notification(fresh.length > 1 ? fresh.length + ' إشعارات جديدة' + (task.length ? ' — ' + task.length + ' تحتاج إجراءك' : '') : labelOf(x), { body: fresh.length > 1 ? fresh.slice(0, 3).map(labelOf).join('\n') : (x.b || x.r || ''), tag: 'lo-hr', icon: shieldSrc() });
+      nn.onclick = function () { window.focus(); location.hash = x.link || '#/dashboard'; nn.close(); };
+    } else if (task.length && !test) toast(task.length > 1 ? task.length + ' أمور تحتاج إجراءك' : labelOf(task[0]));
+    else if (test) toast('إشعار تجريبي — الجرس والصوت يعملان. الإشعار المنبثق يحتاج سماح المتصفح.');
   };
   var poll = function () {
-    if (!S.user || !myPrefs().on || document.hidden && !myPrefs().popup) return;
-    api('liveFeed', { since: since, limit: since ? 300 : 200 }).then(function (r) {
-      var fresh = r.visits;
-      if (since) { var have = {}; list.forEach(function (x) { if (x[0] >= since) have[x.slice(0, 5).join('|')] = 1; }); fresh = fresh.filter(function (x) { return !have[x.slice(0, 5).join('|')]; }); }
-      var first = !since;
-      list = fresh.concat(list).slice(0, 300); since = list.length ? list[0][0] : r.now;
-      if (first && !seen) { seen = LS.get(seenKey(), '') || r.now; LS.set(seenKey(), seen); }
-      if (!first) show(fresh.filter(function (x) { return x[0] > seen; }));
+    if (!S.user || !myPrefs().on || (document.hidden && !myPrefs().popup)) return;
+    api('notifList', {}).then(function (r) {
+      items = r.items || [];
+      var fresh = known ? items.filter(function (n) { return !n.read && !known[n.id]; }) : [];
+      known = {}; items.forEach(function (n) { known[n.id] = 1; });
+      if (fresh.length) show(fresh);
       badge(); if ($('#npanel')) draw();
     }).catch(function () {});
   };
+  var read = function (ids, all) { items.forEach(function (n) { if (all || ids.indexOf(n.id) >= 0) n.read = true; }); badge(); if ($('#npanel')) draw(); return api('notifRead', all ? { all: true } : { ids: ids }).catch(function () {}); };
+  var when = function (t) { var d = (Date.now() - Date.parse(t.replace(' ', 'T') + '+03:00')) / 1000; return d < 60 ? 'الآن' : d < 3600 ? 'قبل ' + Math.floor(d / 60) + ' د' : d < 86400 ? 'قبل ' + Math.floor(d / 3600) + ' س' : t.slice(0, 10); };
   var draw = function () {
-    var pnl = $('#npanel'); if (!pnl) return; var p = myPrefs();
-    var l = list.filter(function (x) { return allowed(x, p) && (!cat || liveCat(x[3])[0] === cat); }).slice(0, 80);
-    $('.nl', pnl).innerHTML = l.map(function (x) {
-      return '<a class="nit' + (x[0] > seen ? ' un' : '') + '" href="#/dashboard"><span class="nd"></span><span class="nb"><div class="nt"><b>' + esc(x[2]) + '</b> — ' + esc(liveAct(x[3])) + '</div>' + (x[4] ? '<div class="nr" title="' + esc(x[4]) + '">' + esc(x[4]) + '</div>' : '') +
-        '<div class="nm"><span class="num">' + esc(x[0].slice(11)) + (x[0].slice(0, 10) !== (since || '').slice(0, 10) ? ' · ' + esc(x[0].slice(0, 10)) : '') + '</span><span class="lcat">' + liveCat(x[3])[1] + '</span></div></span></a>';
-    }).join('') || '<div class="empty" style="padding:24px;text-align:center">' + (p.on ? 'لا إشعارات بعد' : 'الإشعارات متوقفة — فعّلها من «إعداداتي»') + '</div>';
+    var pnl = $('#npanel'); if (!pnl) return; var p = myPrefs(), c = counts();
+    $('[data-ntab="task"] .badge', pnl).textContent = c.task; $('[data-ntab="task"] .badge', pnl).hidden = !c.task;
+    $('[data-ntab="all"] .badge', pnl).textContent = c.all; $('[data-ntab="all"] .badge', pnl).hidden = !c.all;
+    $$('[data-ntab]', pnl).forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.ntab === tab); });
+    $('#nchipcat', pnl).hidden = tab === 'task';
+    var l = items.filter(function (n) { return allowed(n, p) && (tab === 'task' ? n.k === 'task' && !n.read : (!cat || liveCat(n.a || 'x')[0] === cat)); }).slice(0, 100);
+    $('.nl', pnl).innerHTML = l.map(function (n) {
+      return '<a class="nit' + (n.read ? '' : ' un') + '" href="' + esc(n.link || '#/dashboard') + '" data-nid="' + esc(n.id) + '"><span class="nd"></span><span class="nb"><div class="nt">' + (n.k === 'task' ? '<span class="pill r1" style="font-size:10.5px;margin-inline-end:6px">إجراء</span>' : '') + '<b>' + esc(labelOf(n)) + '</b></div>' +
+        (n.b || n.r ? '<div class="nr" title="' + esc(n.b || n.r) + '">' + esc(n.b || n.r) + '</div>' : '') +
+        '<div class="nm"><span class="num" title="' + esc(n.at) + '">' + when(n.at) + '</span>' + (n.a ? '<span class="lcat">' + liveCat(n.a)[1] + '</span>' : '') + '</div></span>' +
+        (n.read ? '' : '<button class="btn ghost sm" data-nmark="' + esc(n.id) + '" title="تعليم كمقروء" aria-label="تعليم كمقروء" style="align-self:center;padding:2px 8px">✓</button>') + '</a>';
+    }).join('') || '<div class="empty" style="padding:28px;text-align:center">' + (!p.on ? 'الإشعارات متوقفة — فعّلها من «إعداداتي»' : tab === 'task' ? '✓ لا شيء ينتظر إجراءك' : 'لا إشعارات') + '</div>';
   };
   var open = function () {
     if ($('#npanel')) { close(); return; }
-    document.body.insertAdjacentHTML('beforeend', '<div class="npanel" id="npanel" role="dialog" aria-label="الإشعارات"><div class="nh"><b>الإشعارات</b><span class="muted" style="font-size:12px">' + (isAdmin() ? 'كل الحركات في النظام' : 'حركاتك') + '</span><span class="grow"></span><button class="btn ghost sm" id="nread">تعليم الكل كمقروء</button></div>' +
-      '<div class="nchips"><button class="chip" data-ncat="" aria-pressed="true">الكل</button>' + LIVE_CATS.filter(function (c) { return myPrefs().cats.indexOf(c[0]) >= 0; }).map(function (c) { return '<button class="chip" data-ncat="' + c[0] + '" aria-pressed="false">' + c[1] + '</button>'; }).join('') + '</div>' +
-      '<div class="nl"></div><div class="nf"><a class="btn sec sm" href="#/dashboard" id="ndash">' + ic('live') + 'الداش بورد</a><button class="btn ghost sm" id="nset">' + ic('set') + 'إعدادات الإشعارات</button></div></div>');
-    cat = ''; draw();
-    $('#nread').onclick = function () { seen = list.length ? list[0][0] : seen; LS.set(seenKey(), seen); badge(); draw(); };
-    $('.nchips', $('#npanel')).onclick = function (e) { var c = e.target.closest('[data-ncat]'); if (!c) return; cat = c.dataset.ncat; $$('[data-ncat]').forEach(function (b) { b.setAttribute('aria-pressed', b === c); }); draw(); };
+    tab = counts().task ? 'task' : 'all'; cat = '';
+    document.body.insertAdjacentHTML('beforeend', '<div class="npanel" id="npanel" role="dialog" aria-label="الإشعارات"><div class="nh"><b>الإشعارات</b><span class="grow"></span><button class="btn ghost sm" id="nread">تعليم الكل كمقروء</button></div>' +
+      '<div class="nchips" style="border-bottom:0;padding-bottom:0"><div class="seg"><button data-ntab="task">تحتاج إجراءك <span class="badge" style="position:static">0</span></button><button data-ntab="all">الكل <span class="badge" style="position:static;background:var(--muted)">0</span></button></div></div>' +
+      '<div class="nchips" id="nchipcat"><button class="chip" data-ncat="" aria-pressed="true">كل الأنواع</button>' + LIVE_CATS.filter(function (c) { return myPrefs().cats.indexOf(c[0]) >= 0; }).map(function (c) { return '<button class="chip" data-ncat="' + c[0] + '" aria-pressed="false">' + c[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="nl"></div><div class="nf"><a class="btn sec sm" href="#/approvals" id="nappr">' + ic('check') + 'اعتماداتي</a><a class="btn ghost sm" href="#/dashboard" id="ndash">' + ic('live') + 'الداش بورد</a><button class="btn ghost sm" id="nset">' + ic('set') + 'الإعدادات</button></div></div>');
+    var pnl = $('#npanel');
+    if (!routeOk('approvals')) $('#nappr').href = isAdmin() ? '#/inbox' : '#/mine';
+    draw();
+    $('#nread').onclick = function () { read([], true); };
+    pnl.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-ntab]'); if (t) { tab = t.dataset.ntab; draw(); return; }
+      var c = e.target.closest('[data-ncat]'); if (c) { cat = c.dataset.ncat; $$('[data-ncat]', pnl).forEach(function (b) { b.setAttribute('aria-pressed', b === c); }); draw(); return; }
+      var m = e.target.closest('[data-nmark]'); if (m) { e.preventDefault(); e.stopPropagation(); read([m.dataset.nmark]); return; }
+      var it = e.target.closest('[data-nid]'); if (it) { read([it.dataset.nid]); close(); }
+      if (e.target.closest('#ndash,#nappr')) close();
+    });
     $('#nset').onclick = function () { close(); if (isAdmin()) location.hash = '#/settings'; else prefsModal(); };
-    $('.nl', $('#npanel')).onclick = function (e) { if (e.target.closest('.nit')) close(); };
-    $('#ndash').onclick = close;
   };
-  var close = function () { var pnl = $('#npanel'); if (pnl) { pnl.remove(); seen = list.length ? list[0][0] : seen; LS.set(seenKey(), seen); badge(); } };
+  var close = function () { var pnl = $('#npanel'); if (pnl) pnl.remove(); };
   document.addEventListener('click', function (e) { if ($('#npanel') && !e.target.closest('#npanel') && !e.target.closest('#nbell')) close(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
   return {
-    start: function () { clearInterval(timer); since = ''; list = []; seen = ''; if (!S.user) return; poll(); timer = setInterval(poll, myPrefs().every * 1000); },
+    start: function () { clearInterval(timer); items = []; known = null; if (!S.user) return; poll(); timer = setInterval(poll, myPrefs().every * 1000); },
     restart: function () { clearInterval(timer); if (S.user) timer = setInterval(poll, myPrefs().every * 1000); badge(); },
-    show: show, open: open
+    show: function (x, test) { show([{ id: 'test', at: '', k: 'task', t: 'إشعار تجريبي', b: 'هكذا يظهر الإشعار', link: '#/dashboard' }], test); }, open: open, poll: poll
   };
 })();
 var _shell1 = renderShell;

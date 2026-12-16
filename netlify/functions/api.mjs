@@ -333,6 +333,32 @@ async function logVisit(email, name, action, ref) {
   v.push([now(), email, name, action, String(ref || '').slice(0, 80)]);
   if (v.length > 5000) v.splice(0, v.length - 5000);
   await setJSON('visits', v);
+  /* every action that changes something (not opening a screen) reaches the administrators' bell */
+  if (!NOTE_SKIP.has(action)) { try { await pushNotes((await roleEmails('admin')).filter((e) => e !== lower(email)).map((e) => [e, { k: 'info', a: action, r: String(ref || '').slice(0, 80), by: name, link: '#/dashboard' }])); } catch (e) { console.error('notes', e); } }
+}
+
+/* ---------- notifications: one list per person, stored on the server, read on every device ---------- */
+const NOTE_SKIP = new Set(['home', 'jd', 'kpi', 'gov', 'signed', 'emp', 'org', 'box', 'eval', 'self', 'mine', 'approvals', 'records', 'data', 'library', 'inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings', 'dashboard', 'live', 'view', 'login', 'signed-open', 'lib-open', 'record-view']);
+async function roleEmails(role) { return Object.entries(await users()).filter(([, x]) => x && x.active !== false && x.role === role).map(([e]) => lower(e)); }
+async function pushNotes(list) {
+  list = list.filter((x) => x && lower(x[0])); if (!list.length) return;
+  const all = await getJSON('notif', {}), ts = now();
+  for (const [em, n] of list) { const k = lower(em), a = all[k] = all[k] || []; a.unshift({ id: crypto.randomBytes(6).toString('base64url'), at: ts, read: false, ...n }); if (a.length > 200) a.length = 200; }
+  await setJSON('notif', all);
+}
+/* who must act next on an evaluation form, as the ERP's «اعتماداتي» */
+async function stageNotes(r, by) {
+  const st = r.wf.stage, who = r.emp.name + ' — ' + r.period, to = []; let t = '', link = '#/approvals', k = 'task';
+  if (st === 'head' && r.wf.head && r.wf.head.email && !r.wf.head.skipped) { to.push(r.wf.head.email); t = 'استمارة تقييم بانتظار اعتمادك كمدير القسم'; }
+  else if (st === 'hr') { to.push(...(await roleEmails('admin'))); t = 'استمارة تقييم بانتظار مراجعة الموارد البشرية'; link = '#/inbox'; }
+  else if (st === 'ops' && r.wf.ops) { to.push(r.wf.ops.email); t = 'استمارة تقييم بانتظار اعتمادك كمدير العمليات'; }
+  else if (st === 'gm') { to.push(...(await roleEmails('gm'))); t = 'استمارة تقييم بانتظار اعتماد المدير العام'; }
+  else if (st === 'ceo') { to.push(...(await roleEmails('ceo'))); t = 'استمارة تقييم بانتظار مصادقة الرئيس التنفيذي'; }
+  else if (st === 'returned') { to.push(r.ev.email); t = 'أُعيدت إليك استمارة تقييم للتعديل'; link = '#/mine'; }
+  else if (st === 'done') { to.push(r.ev.email); t = 'اعتُمدت استمارة التقييم نهائياً'; link = '#/mine'; k = 'info'; }
+  else if (st === 'employee') { to.push(r.ev.email); t = 'الاستمارة بانتظار توقيع الموظف — أرسل له رابط الاطلاع'; link = '#/mine'; }
+  const me = lower(by);
+  await pushNotes([...new Set(to.map(lower))].filter((e) => e && e !== me).map((e) => [e, { k, t, b: who, a: 'wf-' + st, link, ref: r.id }]));
 }
 
 /* ---------- signed paper forms: who may upload and see ---------- */
@@ -799,6 +825,7 @@ const R = {
     if (sf) out.self = { code: sf.code, a: sf.a, b: sf.b, A: sf.A, B: sf.B, F: sf.F, r: sf.r, n: sf.n, at: sf.submitted };
     all[id] = out; await setJSON('evals', all);
     await logVisit(email, u.name, ex ? 'eval-update' : 'eval-submit', e[0] + ' ' + period);
+    try { await stageNotes(out, email); } catch (er) { console.error('notes', er); }
     return { eval: out };
   },
   async myEvals({ token }) { const { email } = await auth(token); return { evals: Object.values(await evals()).filter((x) => x.ev.email === email) }; },
@@ -993,7 +1020,9 @@ const R = {
     if (r.wf.stage !== 'employee') err('locked', 'تم توقيع هذا التقييم مسبقاً');
     const sig = cleanSig(img); if (!sig) err('invalid', 'التوقيع مطلوب'); const ts = now();
     pushSig(r, 'emp', { name: r.emp.name, at: ts, img: sig }); r.n.e = String(note || '').slice(0, 1500); r.wf.head = await headFor(r); afterEmployee(r); r.read = false; r.updated = ts;
-    logAct(r, { name: r.emp.name, email: '', cap: 'employee' }, 'employee-sign', { stFrom: 'employee', stTo: r.wf.stage }); await setJSON('evals', all); return { stage: r.wf.stage };
+    logAct(r, { name: r.emp.name, email: '', cap: 'employee' }, 'employee-sign', { stFrom: 'employee', stTo: r.wf.stage }); await setJSON('evals', all);
+    try { await pushNotes([[r.ev.email, { k: 'info', t: 'وقّع الموظف على استمارة التقييم', b: r.emp.name + ' — ' + r.period, a: 'wf-employee', link: '#/mine', ref: r.id }]]); await stageNotes(r, ''); } catch (er) { console.error('notes', er); }
+    return { stage: r.wf.stage };
   },
   async wfAction({ token, id, act, img, note, ceo, ops, v, round }) {
     await loadData(false);
@@ -1038,7 +1067,9 @@ const R = {
     logAct(r, actor, act, { note, stFrom: from, stTo: r.wf.stage }); r.updated = ts;
     if (r.wf.stage === 'done') { try { await archiveEval(r); } catch (e) { console.error('archive', e); } }
     await setJSON('evals', all);
-    await logVisit(email, u.name, 'wf-' + act, r.emp.id); return { eval: r };
+    await logVisit(email, u.name, 'wf-' + act, r.emp.id);
+    if (r.wf.stage !== from) { try { await stageNotes(r, email); } catch (er) { console.error('notes', er); } }
+    return { eval: r };
   },
   async myBox({ token }) { const { email, u } = await auth(token); const items = await boxItems(email, u); return { items, unread: items.filter((i) => i.unread).length }; },
   async boxSeen({ token, keys }) {
@@ -1140,7 +1171,9 @@ const R = {
     if (adm) Object.assign(item, { revBy: u.name, revAt: ts });
     const idx = await getJSON('signed', {}); idx[id] = item; await setJSON('signed', idx);
     if (ev && adm) await linkPaper(all, ev, item, u, email);
-    await logVisit(email, u.name, 'signed-upload', id + ' ' + (item.empId || 'unassigned') + (adm ? '' : ' pending')); return { item };
+    await logVisit(email, u.name, 'signed-upload', id + ' ' + (item.empId || 'unassigned') + (adm ? '' : ' pending'));
+    if (!adm) { try { await pushNotes((await roleEmails('admin')).map((e) => [e, { k: 'task', t: 'مستند موقّع بانتظار مراجعتك', b: (item.empName || item.file) + ' — من ' + u.name, a: 'signed-upload', link: '#/signed', ref: id }])); } catch (er) { console.error('notes', er); } }
+    return { item };
   },
   async signedList({ token }) {
     await loadData(); const { email, u } = await signedUser(token), inD = deptScope(email, u), adm = u.role === 'admin';
@@ -1175,6 +1208,10 @@ const R = {
       if (act === 'approve' && it.evalId && evs[it.evalId] && it.kind !== 'jd') { await linkPaper(evs, evs[it.evalId], it, u, email, true); linked++; }
     }
     await setJSON('signed', idx); if (linked) await setJSON('evals', evs);
+    try {
+      const per = {}; for (const it of pick) if (it.email && lower(it.email) !== lower(email)) (per[lower(it.email)] = per[lower(it.email)] || []).push(it);
+      await pushNotes(Object.entries(per).map(([e, l]) => [e, { k: 'info', t: act === 'approve' ? 'اعتُمدت مستنداتك الموقّعة' : 'رُفضت مستنداتك الموقّعة', b: l.length + ' ملف: ' + l.slice(0, 3).map((x) => x.empName || x.file).join('، ') + (act === 'reject' ? ' — السبب: ' + reason : ''), a: 'signed-' + act, link: '#/signed' }]));
+    } catch (er) { console.error('notes', er); }
     await logVisit(email, u.name, 'signed-' + act, pick.length + (want ? ' files' : empId ? ' emp ' + empId : dept ? ' dept ' + dept : ' all') + (reason ? ' ' + reason.slice(0, 40) : ''));
     return { count: pick.length, items: pick };
   },
@@ -1548,6 +1585,15 @@ const R = {
       await setJSON('erpOrgCache', c);
     }
     return { configured: true, at: c.at, depts: c.depts, jdDept: c.jdDept, portalDept: c.portalDept };
+  },
+  async notifList({ token }) {
+    const { email } = await auth(token), l = ((await getJSON('notif', {}))[lower(email)] || []).slice(0, 150);
+    return { items: l, unread: l.filter((n) => !n.read).length, tasks: l.filter((n) => !n.read && n.k === 'task').length };
+  },
+  async notifRead({ token, ids, all: every }) {
+    const { email } = await auth(token), st = await getJSON('notif', {}), l = st[lower(email)] || [], w = new Set((Array.isArray(ids) ? ids : []).map(String));
+    let n = 0; for (const x of l) if (!x.read && (every === true || w.has(x.id))) { x.read = true; n++; }
+    if (n) await setJSON('notif', st); return { changed: n };
   },
   /* live screen: the newest actions after `since` (a 'YYYY-MM-DD HH:MM:SS' Baghdad time). Admin sees everyone; others only themselves. */
   async liveFeed({ token, since, limit }) {
