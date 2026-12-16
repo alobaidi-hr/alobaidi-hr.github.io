@@ -2800,7 +2800,7 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.0.0';
+var APP_VERSION = '4.1.0';
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
 var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
@@ -3986,6 +3986,171 @@ VIEWS.signed = function (v, arg, q) {
   $('#sdz', v).insertAdjacentHTML('beforebegin', '<div class="card" id="sgcov" style="margin-bottom:14px"><div class="hd"><h2>من وقّع ومن بقي — حسب القسم</h2><span class="en">الهيكل والترتيب من الـ ERP</span></div><div class="bd">' + coverageHTML('sv') + '</div></div>');
   bindCoverage($('#sgcov'), 'sv');
   if (q && q.dept) { var t = 0, iv = setInterval(function () { var s = $('#sgzd'); if ((s && s.querySelector('option[value="' + q.dept + '"]')) || ++t > 20) { clearInterval(iv); if (s) { s.value = q.dept; s.dispatchEvent(new Event('change')); } } }, 250); }
+};
+
+/* ================================================================ 4.1: notifications for every action, personal settings (app order + notifications) */
+(function () {
+  var st = document.createElement('style');
+  st.textContent = [
+    '.top .nbell{position:relative;width:38px;height:36px;border-radius:9px;display:grid;place-items:center;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:var(--brand-ink);cursor:pointer;margin-inline-end:8px}',
+    '.top .nbell svg{width:18px;height:18px}.top .nbell .badge{position:absolute;top:-6px;inset-inline-end:-6px}.top .nbell.ring svg{animation:bell .9s}',
+    '@keyframes bell{0%,100%{transform:rotate(0)}20%{transform:rotate(14deg)}40%{transform:rotate(-12deg)}60%{transform:rotate(8deg)}80%{transform:rotate(-4deg)}}',
+    '.npanel{position:fixed;top:calc(env(safe-area-inset-top,0px) + 60px);inset-inline-end:12px;width:min(420px,calc(100vw - 24px));max-height:min(72vh,640px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.25);z-index:80;overflow:hidden}',
+    '.npanel .nh{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}.npanel .nh b{font-family:var(--f-head);font-size:15px}.npanel .nh .grow{flex:1}',
+    '.npanel .nchips{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--line)}',
+    '.npanel .nl{overflow:auto;flex:1}.nit{display:flex;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink)}.nit:hover{background:var(--surface2)}',
+    '.nit.un{background:var(--accent-soft)}.nit .nd{width:8px;height:8px;border-radius:50%;background:var(--accent);margin-top:6px;flex:none;visibility:hidden}.nit.un .nd{visibility:visible}',
+    '.nit .nb{flex:1;min-width:0}.nit .nt{font-size:13.5px}.nit .nm{font-size:11.5px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}.nit .nr{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.npanel .nf{display:flex;gap:6px;padding:10px 14px;border-top:1px solid var(--line);flex-wrap:wrap}',
+    '.prefs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.prefs h3{margin:0 0 8px;font-family:var(--f-head);font-size:15px}',
+    '.ordl{display:flex;flex-direction:column;gap:6px}.ordi{display:flex;align-items:center;gap:10px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:grab}',
+    '.ordi .ai{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:#fff;background:linear-gradient(160deg,var(--c1),var(--c2));flex:none}.ordi .ai svg{width:16px;height:16px}',
+    '.ordi .on{flex:1;font-size:13.5px}.ordi .n{font:600 12px var(--f-num);color:var(--muted);width:20px;text-align:center}.ordi button{border:1px solid var(--line2);background:var(--surface);border-radius:7px;width:30px;height:28px;cursor:pointer;color:var(--ink)}',
+    '.ordi button:disabled{opacity:.3;cursor:default}.ordi.drag{opacity:.45}.ordi.over{outline:2px dashed var(--accent);outline-offset:2px}',
+    '.tg{display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line)}.tg input{margin-top:4px}.tg .tx{flex:1}.tg .tx small{display:block;color:var(--muted);font-size:12px}',
+    '.ncats{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}',
+    '@media (max-width:860px){.prefs{grid-template-columns:minmax(0,1fr)}}'
+  ].join('\n');
+  document.head.appendChild(st);
+})();
+ICON.bell = 'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0';
+
+/* ---------------------------------------------------------------- personal preferences (this user, this device) */
+function prefsKey() { return 'prefs-' + (S.user ? S.user.email : ''); }
+function myPrefs() {
+  var p = LS.get(prefsKey(), null) || {};
+  return { on: p.on !== false, popup: !!p.popup, sound: !!p.sound, mine: !!p.mine, cats: p.cats || LIVE_CATS.map(function (c) { return c[0]; }).filter(function (c) { return c !== 'view'; }), every: p.every || 10 };
+}
+function savePrefs(p) { LS.set(prefsKey(), p); NOTIF.restart(); }
+
+/* the home screen no longer arranges itself: the order is set from the settings */
+VIEWS.home = _home1;
+
+function prefsHTML() {
+  return '<div class="prefs"><div><h3>ترتيب التطبيقات</h3><p class="muted" style="margin:0 0 8px;font-size:12.5px">اسحب أو استخدم الأسهم. يظهر هذا الترتيب في الشاشة الرئيسية والبحث — لحسابك على هذا الجهاز.</p><div class="ordl" id="ordl"></div>' +
+    '<div class="actions" style="margin-top:10px"><button class="btn ghost sm" id="ordreset">الترتيب الافتراضي</button></div></div>' +
+    '<div><h3>الإشعارات</h3><div id="nprefs"></div></div></div>';
+}
+function bindPrefs(box) {
+  var drawOrder = function () {
+    var apps = myApps();
+    $('#ordl', box).innerHTML = apps.map(function (a, i) {
+      return '<div class="ordi" data-app="' + a.id + '"><span class="n">' + (i + 1) + '</span><span class="ai" style="--c1:' + a.c[0] + ';--c2:' + a.c[1] + '">' + ic(a.icon) + '</span><span class="on">' + a.ar + '</span>' +
+        '<button data-mv="-1" title="إلى الأعلى" aria-label="تحريك ' + a.ar + ' إلى الأعلى"' + (i ? '' : ' disabled') + '>▲</button><button data-mv="1" title="إلى الأسفل" aria-label="تحريك ' + a.ar + ' إلى الأسفل"' + (i < apps.length - 1 ? '' : ' disabled') + '>▼</button></div>';
+    }).join('');
+    dragSort($('#ordl', box), '.ordi', 'app', function (ids) { LS.set(appOrderKey(), ids); drawOrder(); toast('حُفظ ترتيب التطبيقات'); });
+  };
+  $('#ordl', box).addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mv]'); if (!b) return;
+    var ids = $$('.ordi', box).map(function (x) { return x.dataset.app; }), i = ids.indexOf(b.closest('.ordi').dataset.app), j = i + (+b.dataset.mv);
+    if (j < 0 || j >= ids.length) return; var t = ids[i]; ids[i] = ids[j]; ids[j] = t; LS.set(appOrderKey(), ids); drawOrder(); toast('حُفظ ترتيب التطبيقات');
+  });
+  $('#ordreset', box).onclick = function () { LS.set(appOrderKey(), null); drawOrder(); toast('عاد الترتيب الافتراضي'); };
+  var drawN = function () {
+    var p = myPrefs(), perm = typeof Notification === 'undefined' ? 'none' : Notification.permission;
+    var tg = function (id, on, t, small) { return '<label class="tg"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><span class="tx">' + t + (small ? '<small>' + small + '</small>' : '') + '</span></label>'; };
+    $('#nprefs', box).innerHTML =
+      tg('np_on', p.on, 'تفعيل الإشعارات', isAdmin() ? 'كل حركة في النظام من كل المستخدمين تظهر في الجرس أعلى الشاشة.' : 'حركاتك ونتائجك تظهر في الجرس أعلى الشاشة. حركات كل المستخدمين لمدير النظام.') +
+      tg('np_pop', p.popup, 'إشعار منبثق على الجهاز', perm === 'denied' ? 'المتصفح يمنع الإشعارات لهذا الموقع: اسمح بها من إعدادات المتصفح.' : perm === 'none' ? 'هذا المتصفح لا يدعم الإشعارات.' : 'يظهر حتى لو كانت نافذة النظام في الخلفية.') +
+      tg('np_snd', p.sound, 'صوت تنبيه', '') +
+      tg('np_mine', p.mine, 'إظهار حركاتي أنا أيضاً', '') +
+      '<div style="padding:8px 0"><div style="font-size:13.5px">أنواع الحركات</div><div class="ncats">' + LIVE_CATS.map(function (c) { return '<button class="chip" data-nc="' + c[0] + '" aria-pressed="' + (p.cats.indexOf(c[0]) >= 0) + '">' + c[1] + '</button>'; }).join('') + '</div></div>' +
+      '<label class="f" style="max-width:220px">الفحص كل<select class="inp" id="np_ev">' + [5, 10, 30, 60].map(function (s) { return '<option value="' + s + '"' + (p.every === s ? ' selected' : '') + '>' + s + ' ثانية</option>'; }).join('') + '</select></label>' +
+      '<div class="actions" style="margin-top:10px"><button class="btn sec sm" id="np_test">إشعار تجريبي</button></div>';
+    var save = function () {
+      var cats = $$('[data-nc]', box).filter(function (c) { return c.getAttribute('aria-pressed') === 'true'; }).map(function (c) { return c.dataset.nc; });
+      savePrefs({ on: $('#np_on', box).checked, popup: $('#np_pop', box).checked, sound: $('#np_snd', box).checked, mine: $('#np_mine', box).checked, cats: cats, every: +$('#np_ev', box).value });
+    };
+    ['#np_on', '#np_snd', '#np_mine', '#np_ev'].forEach(function (k) { $(k, box).onchange = function () { save(); toast('حُفظت إعدادات الإشعارات'); }; });
+    $('#np_pop', box).onchange = function () {
+      var el = this; if (!el.checked || typeof Notification === 'undefined') { save(); return; }
+      Notification.requestPermission().then(function (r) { if (r !== 'granted') { el.checked = false; toast('لم يسمح المتصفح بالإشعارات'); } save(); drawN(); });
+    };
+    $$('[data-nc]', box).forEach(function (c) { c.onclick = function () { c.setAttribute('aria-pressed', c.getAttribute('aria-pressed') !== 'true'); save(); }; });
+    $('#np_test', box).onclick = function () { NOTIF.show([[new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Baghdad' }), S.user.email, S.user.name, 'test', 'إشعار تجريبي']], true); };
+  };
+  drawOrder(); drawN();
+}
+function prefsModal() {
+  modal('<div class="mbox" style="width:min(900px,96vw)"><div class="card"><div class="hd"><h2>إعداداتي</h2><span class="en">ترتيب التطبيقات والإشعارات</span></div><div class="bd" id="prefbox">' + prefsHTML() + '<div class="actions" style="margin-top:14px"><button class="btn sec" data-close>إغلاق</button></div></div></div></div>');
+  bindPrefs($('#prefbox'));
+}
+var _settings0 = VIEWS.settings;
+VIEWS.settings = function (v, a, q) {
+  _settings0(v, a, q);
+  var anchor = $('.cols2', v) || v.lastElementChild;
+  if (anchor) { anchor.insertAdjacentHTML('beforebegin', '<div class="card" id="mysettings" style="margin-bottom:14px"><div class="hd"><h2>إعداداتي: ترتيب التطبيقات والإشعارات</h2><span class="en">لحسابك على هذا الجهاز</span></div><div class="bd">' + prefsHTML() + '</div></div>'); bindPrefs($('#mysettings')); }
+};
+
+/* ---------------------------------------------------------------- the bell: every action in the system (admin: everyone; others: their own) */
+LIVE_ACT.test = 'إشعار تجريبي';
+var NOTIF = (function () {
+  var timer = null, since = '', list = [], seen = '', cat = '', audio = null;
+  var seenKey = function () { return 'nseen-' + (S.user ? S.user.email : ''); };
+  var allowed = function (x, p) { return (p.mine || x[1] !== S.user.email) && p.cats.indexOf(liveCat(x[3])[0]) >= 0; };
+  var unread = function () { var p = myPrefs(); return list.filter(function (x) { return x[0] > seen && allowed(x, p); }).length; };
+  var badge = function () { var b = $('#nbadge'); if (!b) return; var n = unread(); b.hidden = !n; b.textContent = n > 99 ? '99+' : n; document.title = (n ? '(' + n + ') ' : '') + document.title.replace(/^\(\d+\+?\) /, ''); };
+  var beep = function () { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); var o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(.08, audio.currentTime); g.gain.exponentialRampToValueAtTime(.0001, audio.currentTime + .35); o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + .36); } catch (e) {} };
+  var show = function (fresh, test) {
+    var p = myPrefs(); if (!test) fresh = fresh.filter(function (x) { return allowed(x, p); }); if (!fresh.length) return;
+    var bell = $('#nbell'); if (bell) { bell.classList.remove('ring'); void bell.offsetWidth; bell.classList.add('ring'); }
+    if (p.sound || test) beep();
+    if ((p.popup || test) && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      var x = fresh[0], n = new Notification(fresh.length > 1 ? fresh.length + ' حركات جديدة في النظام' : x[2] + ' — ' + liveAct(x[3]), { body: fresh.length > 1 ? fresh.slice(0, 3).map(function (y) { return y[2] + ': ' + liveAct(y[3]); }).join('\n') : (x[4] || x[0].slice(11)), tag: 'lo-hr', icon: shieldSrc() });
+      n.onclick = function () { window.focus(); location.hash = '#/dashboard'; n.close(); };
+    } else if (test) toast('إشعار تجريبي — الجرس والصوت يعملان. الإشعار المنبثق يحتاج سماح المتصفح.');
+  };
+  var poll = function () {
+    if (!S.user || !myPrefs().on || document.hidden && !myPrefs().popup) return;
+    api('liveFeed', { since: since, limit: since ? 300 : 200 }).then(function (r) {
+      var fresh = r.visits;
+      if (since) { var have = {}; list.forEach(function (x) { if (x[0] >= since) have[x.slice(0, 5).join('|')] = 1; }); fresh = fresh.filter(function (x) { return !have[x.slice(0, 5).join('|')]; }); }
+      var first = !since;
+      list = fresh.concat(list).slice(0, 300); since = list.length ? list[0][0] : r.now;
+      if (first && !seen) { seen = LS.get(seenKey(), '') || r.now; LS.set(seenKey(), seen); }
+      if (!first) show(fresh.filter(function (x) { return x[0] > seen; }));
+      badge(); if ($('#npanel')) draw();
+    }).catch(function () {});
+  };
+  var draw = function () {
+    var pnl = $('#npanel'); if (!pnl) return; var p = myPrefs();
+    var l = list.filter(function (x) { return allowed(x, p) && (!cat || liveCat(x[3])[0] === cat); }).slice(0, 80);
+    $('.nl', pnl).innerHTML = l.map(function (x) {
+      return '<a class="nit' + (x[0] > seen ? ' un' : '') + '" href="#/dashboard"><span class="nd"></span><span class="nb"><div class="nt"><b>' + esc(x[2]) + '</b> — ' + esc(liveAct(x[3])) + '</div>' + (x[4] ? '<div class="nr" title="' + esc(x[4]) + '">' + esc(x[4]) + '</div>' : '') +
+        '<div class="nm"><span class="num">' + esc(x[0].slice(11)) + (x[0].slice(0, 10) !== (since || '').slice(0, 10) ? ' · ' + esc(x[0].slice(0, 10)) : '') + '</span><span class="lcat">' + liveCat(x[3])[1] + '</span></div></span></a>';
+    }).join('') || '<div class="empty" style="padding:24px;text-align:center">' + (p.on ? 'لا إشعارات بعد' : 'الإشعارات متوقفة — فعّلها من «إعداداتي»') + '</div>';
+  };
+  var open = function () {
+    if ($('#npanel')) { close(); return; }
+    document.body.insertAdjacentHTML('beforeend', '<div class="npanel" id="npanel" role="dialog" aria-label="الإشعارات"><div class="nh"><b>الإشعارات</b><span class="muted" style="font-size:12px">' + (isAdmin() ? 'كل الحركات في النظام' : 'حركاتك') + '</span><span class="grow"></span><button class="btn ghost sm" id="nread">تعليم الكل كمقروء</button></div>' +
+      '<div class="nchips"><button class="chip" data-ncat="" aria-pressed="true">الكل</button>' + LIVE_CATS.filter(function (c) { return myPrefs().cats.indexOf(c[0]) >= 0; }).map(function (c) { return '<button class="chip" data-ncat="' + c[0] + '" aria-pressed="false">' + c[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="nl"></div><div class="nf"><a class="btn sec sm" href="#/dashboard" id="ndash">' + ic('live') + 'الداش بورد</a><button class="btn ghost sm" id="nset">' + ic('set') + 'إعدادات الإشعارات</button></div></div>');
+    cat = ''; draw();
+    $('#nread').onclick = function () { seen = list.length ? list[0][0] : seen; LS.set(seenKey(), seen); badge(); draw(); };
+    $('.nchips', $('#npanel')).onclick = function (e) { var c = e.target.closest('[data-ncat]'); if (!c) return; cat = c.dataset.ncat; $$('[data-ncat]').forEach(function (b) { b.setAttribute('aria-pressed', b === c); }); draw(); };
+    $('#nset').onclick = function () { close(); if (isAdmin()) location.hash = '#/settings'; else prefsModal(); };
+    $('.nl', $('#npanel')).onclick = function (e) { if (e.target.closest('.nit')) close(); };
+    $('#ndash').onclick = close;
+  };
+  var close = function () { var pnl = $('#npanel'); if (pnl) { pnl.remove(); seen = list.length ? list[0][0] : seen; LS.set(seenKey(), seen); badge(); } };
+  document.addEventListener('click', function (e) { if ($('#npanel') && !e.target.closest('#npanel') && !e.target.closest('#nbell')) close(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+  return {
+    start: function () { clearInterval(timer); since = ''; list = []; seen = ''; if (!S.user) return; poll(); timer = setInterval(poll, myPrefs().every * 1000); },
+    restart: function () { clearInterval(timer); if (S.user) timer = setInterval(poll, myPrefs().every * 1000); badge(); },
+    show: show, open: open
+  };
+})();
+var _shell1 = renderShell;
+renderShell = function () {
+  _shell1();
+  var uc = $('#uc'); if (!uc) return;
+  uc.insertAdjacentHTML('beforebegin', '<button class="nbell" id="nbell" aria-label="الإشعارات" title="الإشعارات">' + ic('bell') + '<span class="badge" id="nbadge" hidden>0</span></button>');
+  $('#nbell').onclick = function (e) { e.stopPropagation(); NOTIF.open(); };
+  $('#msig').insertAdjacentHTML('beforebegin', '<button class="dd-btn" id="mypref">إعداداتي: ترتيب التطبيقات والإشعارات</button>');
+  $('#mypref').onclick = function () { $('#dd').hidden = true; if (isAdmin()) location.hash = '#/settings'; else prefsModal(); };
+  NOTIF.start();
 };
 
 boot();
