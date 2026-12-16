@@ -1586,6 +1586,46 @@ const R = {
     }
     return { configured: true, at: c.at, depts: c.depts, jdDept: c.jdDept, portalDept: c.portalDept };
   },
+  /* ---------- resigned / separated employees: archived, not erased. The record leaves the active lists and
+     counts; their evaluations and signed papers stay; HR can restore or delete for good. ---------- */
+  async archiveEmp({ token, id, date, reason, note, moveTo, deactivate }) {
+    await loadData(); const { email, u } = await admin(token);
+    const old = SEED.emps.find((x) => x[0] === String(id)); if (!old) err('not_found', 'الموظف غير موجود');
+    const REASONS = ['استقالة', 'إنهاء خدمة', 'انتهاء عقد', 'تقاعد', 'وفاة', 'نقل إلى شركة أخرى', 'أخرى'];
+    if (!REASONS.includes(reason)) err('invalid', 'اختر سبب ترك العمل');
+    date = String(date || '').slice(0, 10); if (!/^\d{4}-\d\d-\d\d$/.test(date)) err('invalid', 'اكتب تاريخ ترك العمل');
+    const ed = await getJSON('edits', {}); ed.emps = ed.emps || {}; ed.profiles = ed.profiles || {}; ed.archived = ed.archived || {};
+    const reports = SEED.emps.filter((x) => x[0] !== old[0] && ((ed.profiles[x[0]] || {}).mgrId === old[0]));
+    let to = null; if (moveTo) { to = SEED.emps.find((x) => x[0] === String(moveTo)); if (!to || to[0] === old[0]) err('invalid', 'المدير البديل غير موجود'); }
+    for (const r of reports) { const pf = ed.profiles[r[0]] = { ...(ed.profiles[r[0]] || {}) }; if (to) { pf.mgrId = to[0]; pf.mgr = to[1]; } else { delete pf.mgrId; delete pf.mgr; } }
+    const pf = { ...(ed.profiles[old[0]] || {}) }; pf.history = (pf.history || []).concat([{ d: now(), t: 'archive', reason, date, by: email }]); ed.profiles[old[0]] = pf;
+    ed.archived[old[0]] = { e: old.slice(), dept: empDept(old), date, reason, note: String(note || '').slice(0, 600), at: now(), by: u.name, email, moved: reports.map((r) => r[0]), to: to ? to[0] : '' };
+    if (BASE.emps.some((x) => x[0] === old[0])) ed.emps[old[0]] = null; else delete ed.emps[old[0]];
+    await setJSON('edits', ed);
+    let account = '';
+    if (deactivate && pf.email) { const us = await users(), k = lower(pf.email); if (us[k] && us[k].active !== false && us[k].role !== 'admin') { us[k].active = false; await setJSON('users', us); account = k; } }
+    await logVisit(email, u.name, 'emp-archive', old[0] + ' ' + old[1] + ' — ' + reason + ' ' + date);
+    return { archived: old[0], moved: reports.length, account };
+  },
+  async listArchived({ token }) {
+    await loadData(); await admin(token); const ed = await getJSON('edits', {}), P = ed.profiles || {};
+    return { items: Object.entries(ed.archived || {}).map(([id, a]) => ({ id, name: a.e[1], code: a.e[2], br_ar: a.e[4], br_en: a.e[3], rep_ar: a.e[6], dept: a.dept, empno: (P[id] || {}).empno || '', title: (P[id] || {}).title || '', date: a.date, reason: a.reason, note: a.note, at: a.at, by: a.by, moved: (a.moved || []).length })).sort((x, y) => (x.date < y.date ? 1 : -1)) };
+  },
+  async restoreEmp({ token, id }) {
+    await loadData(); const { email, u } = await admin(token);
+    const ed = await getJSON('edits', {}), a = (ed.archived || {})[String(id)]; if (!a) err('not_found', 'غير موجود في الأرشيف');
+    if (SEED.emps.some((x) => x[0] === String(id))) err('exists', 'الموظف موجود في القائمة الحالية');
+    if (!JOBS[a.e[2]]) err('invalid', 'وظيفته ' + a.e[2] + ' لم تعد موجودة: أعد تعيينه من شاشة الموظفين');
+    ed.emps = ed.emps || {}; ed.emps[String(id)] = a.e; delete ed.archived[String(id)];
+    ed.profiles = ed.profiles || {}; const pf = ed.profiles[String(id)] = { ...(ed.profiles[String(id)] || {}) }; pf.history = (pf.history || []).concat([{ d: now(), t: 'restore', by: email }]);
+    await setJSON('edits', ed); await logVisit(email, u.name, 'emp-restore', id + ' ' + a.e[1]); return { restored: id };
+  },
+  async purgeArchived({ token, id, reason }) {
+    await loadData(); const { email, u } = await admin(token); reason = needReason(reason);
+    const ed = await getJSON('edits', {}), a = (ed.archived || {})[String(id)]; if (!a) err('not_found', 'غير موجود في الأرشيف');
+    delete ed.archived[String(id)]; await setJSON('edits', ed);
+    await logVisit(email, u.name, 'emp-purge', id + ' ' + a.e[1] + ' — ' + reason.slice(0, 40)); return { purged: id };
+  },
   async notifList({ token }) {
     const { email } = await auth(token), l = ((await getJSON('notif', {}))[lower(email)] || []).slice(0, 150);
     return { items: l, unread: l.filter((n) => !n.read).length, tasks: l.filter((n) => !n.read && n.k === 'task').length };

@@ -1273,7 +1273,7 @@ function empEditor(id) {
     '<label class="f">المرجع المباشر<input class="inp" id="e_rpa" value="' + esc(e[6]) + '"></label><label class="f">Reports to<input class="inp" id="e_rpe" dir="ltr" value="' + esc(e[5]) + '"></label></div></details>' +
     '<div class="grid">' + PF.map(function (f) { return '<label class="f">' + f[1] + ' <span class="en">' + f[2] + '</span><input class="inp" data-p="' + f[0] + '" type="' + f[3] + '"' + (f[3] !== 'text' ? ' dir="ltr"' : '') + ' value="' + esc(p[f[0]] || '') + '"></label>'; }).join('') + '</div>' +
     '<label class="f">ملاحظات <span class="en">Notes</span><textarea class="inp" data-p="notes" rows="3">' + esc(p.notes || '') + '</textarea></label>' +
-    '<div class="msg" id="e_msg"></div><div class="actions"><button class="btn pri" id="e_save">حفظ</button><button class="btn sec" data-close>إلغاء</button>' + (isNew ? '' : '<button class="btn danger" id="e_del">' + ic('trash') + 'حذف الموظف</button>') + '</div></div></div></div>');
+    '<div class="msg" id="e_msg"></div><div class="actions"><button class="btn pri" id="e_save">حفظ</button><button class="btn sec" data-close>إلغاء</button>' + (isNew ? '' : (isAdmin() ? '<button class="btn sec" id="e_arch" data-id="' + esc(id) + '">' + ic('archive') + 'أرشفة (ترك العمل)</button>' : '') + '<button class="btn danger" id="e_del">' + ic('trash') + 'حذف نهائي</button>') + '</div></div></div></div>');
   var brands = function () { var co = $('#e_co').value; $('#e_br').innerHTML = '<option value="">—</option>' + orgs.brands.filter(function (b) { return !co || !b.company || b.company === co; }).map(function (b) { return '<option value="' + esc(b.id) + '"' + (b.id === p.brand ? ' selected' : '') + '>' + esc(b.ar || b.en) + '</option>'; }).join(''); };
   $('#e_co').onchange = brands; brands();
   var jobSel = $('#e_job'), allJobOpts = jobSel.innerHTML;
@@ -2800,7 +2800,7 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.2.0';
+var APP_VERSION = '4.3.0';
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
 var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
@@ -4172,6 +4172,91 @@ renderShell = function () {
   $('#mypref').onclick = function () { $('#dd').hidden = true; if (isAdmin()) location.hash = '#/settings'; else prefsModal(); };
   NOTIF.start();
 };
+
+/* ================================================================ 4.3: archive of resigned / separated employees */
+var LEAVE_REASONS = ['استقالة', 'إنهاء خدمة', 'انتهاء عقد', 'تقاعد', 'وفاة', 'نقل إلى شركة أخرى', 'أخرى'];
+ADMIN_ONLY.push('resigned');
+APPS.forEach(function (a) { if (a.id === 'people') a.tabs.push(['resigned', 'archive', 'أرشيف المستقيلين']); });
+LIVE_ACT['emp-archive'] = 'أرشفة موظف (ترك العمل)'; LIVE_ACT['emp-restore'] = 'إعادة موظف من الأرشيف'; LIVE_ACT['emp-purge'] = 'حذف موظف من الأرشيف نهائياً';
+
+function archiveModal(id) {
+  var today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Baghdad' });
+  var opts = S.data.emps.slice().sort(function (a, b) { return a[1].localeCompare(b[1], 'ar'); });
+  modal('<div class="mbox" style="width:min(620px,96vw)"><div class="card"><div class="hd"><h2>أرشفة موظف — ترك العمل</h2><span class="en">يخرج من القوائم والإحصاءات، وتبقى تقييماته ومستنداته</span></div><div class="bd stack">' +
+    '<label class="f">الموظف<select class="inp" id="ar_emp"><option value="">اختر…</option>' + opts.map(function (e) { var p = profileOf(e[0]); return '<option value="' + esc(e[0]) + '"' + (e[0] === id ? ' selected' : '') + '>' + esc(e[1]) + ' — ' + esc(p.empno || e[0]) + ' · ' + esc(p.title || (JOB[e[2]] || {}).ar || '') + '</option>'; }).join('') + '</select></label>' +
+    '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">تاريخ ترك العمل<input class="inp" type="date" id="ar_date" value="' + today + '"></label>' +
+    '<label class="f">السبب<select class="inp" id="ar_reason">' + LEAVE_REASONS.map(function (r) { return '<option>' + r + '</option>'; }).join('') + '</select></label></div>' +
+    '<label class="f">ملاحظات (اختياري)<textarea class="inp" id="ar_note" rows="2" maxlength="600"></textarea></label>' +
+    '<div id="ar_reports"></div>' +
+    '<label class="tg" style="border:0"><input type="checkbox" id="ar_acc" checked><span class="tx">إيقاف حسابه في البوابة إن كان له حساب<small>لا يُوقف حساب مدير النظام.</small></span></label>' +
+    '<div class="msg" id="ar_msg"></div><div class="actions"><button class="btn pri" id="ar_go">' + ic('archive') + 'أرشفة</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
+  var drawReports = function () {
+    var eid = $('#ar_emp').value, box = $('#ar_reports'); if (!eid) { box.innerHTML = ''; return; }
+    var reps = S.data.emps.filter(function (x) { return profileOf(x[0]).mgrId === eid; }), own = profileOf(eid).mgrId || '';
+    box.innerHTML = reps.length ? '<div class="note">' + ic('users').replace('<svg', '<svg width="18" height="18"') + '<div><b>' + reps.length + ' موظفاً يرتبطون به مباشرة:</b> ' + esc(reps.slice(0, 6).map(function (x) { return x[1]; }).join('، ')) + (reps.length > 6 ? '…' : '') +
+      '<label class="f" style="margin-top:8px">يرتبطون بعده بـ<select class="inp" id="ar_to"><option value="">بلا مدير مباشر (يُحدَّد لاحقاً)</option>' + opts.filter(function (x) { return x[0] !== eid; }).map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === own ? ' selected' : '') + '>' + esc(x[1]) + ' — ' + esc(profileOf(x[0]).title || (JOB[x[2]] || {}).ar || '') + '</option>'; }).join('') + '</select></label></div></div>' : '';
+  };
+  $('#ar_emp').onchange = drawReports; drawReports();
+  $('#ar_go').onclick = function () {
+    var b = this, eid = $('#ar_emp').value; if (!eid) { $('#ar_msg').className = 'msg err'; $('#ar_msg').textContent = 'اختر الموظف'; return; }
+    var nm = (EMP[eid] || [0, ''])[1];
+    twoClick(b, 'تأكيد أرشفة ' + nm, function () {
+      b.disabled = true;
+      api('archiveEmp', { id: eid, date: $('#ar_date').value, reason: $('#ar_reason').value, note: $('#ar_note').value, moveTo: $('#ar_to') ? $('#ar_to').value : '', deactivate: $('#ar_acc').checked })
+        .then(function (r) { return reloadData().then(function () { return r; }); })
+        .then(function (r) { closeModal(); toast('أُرشف ' + nm + (r.moved ? ' — ونُقل ' + r.moved + ' موظفاً' : '') + (r.account ? ' — وأُوقف حسابه' : '')); location.hash = '#/resigned'; route(); })
+        .catch(function (e) { b.disabled = false; $('#ar_msg').className = 'msg err'; $('#ar_msg').textContent = e.message; });
+    });
+  };
+}
+
+VIEWS.resigned = function (v) {
+  v.innerHTML = head('أرشيف المستقيلين والمنفكّين', 'من ترك العمل: يخرج من القوائم والإحصاءات والتوقيع، ويمكن إعادته أو حذفه نهائياً — Separated employees') +
+    '<div class="actions" style="margin-bottom:12px"><button class="btn pri" id="rs_new">' + ic('archive') + 'أرشفة موظف</button></div>' +
+    '<div class="card"><div class="bd"><div class="fbar" style="margin-top:0"><label class="f">بحث<input class="inp" id="rs_q" type="search" placeholder="اسم، رقم، وظيفة…"></label>' +
+    '<label class="f">السبب<select class="inp" id="rs_r"><option value="">كل الأسباب</option>' + LEAVE_REASONS.map(function (r) { return '<option>' + r + '</option>'; }).join('') + '</select></label>' +
+    '<label class="f">السنة<select class="inp" id="rs_y"><option value="">كل السنوات</option></select></label><span class="muted" id="rs_n" style="margin-inline-start:auto"></span></div>' +
+    '<div class="tw" id="rs_t"><div class="loading"><div class="spin"></div></div></div></div></div>';
+  $('#rs_new').onclick = function () { archiveModal(''); };
+  var items = [];
+  var draw = function () {
+    var w = foldQ($('#rs_q').value).split(' ').filter(Boolean), rr = $('#rs_r').value, yy = $('#rs_y').value;
+    var l = items.filter(function (x) { if (rr && x.reason !== rr) return false; if (yy && x.date.slice(0, 4) !== yy) return false; var k = foldQ([x.name, x.id, x.empno, x.code, x.title, deptName(x.dept), x.br_ar, x.note].join(' ')); return w.every(function (y) { return k.indexOf(y) >= 0; }); });
+    $('#rs_n').textContent = l.length + ' من ' + items.length;
+    $('#rs_t').innerHTML = l.length ? '<table class="t"><thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>الوظيفة</th><th>القسم</th><th>الفرع</th><th>ترك العمل</th><th>السبب</th><th>أُرشف</th><th></th></tr></thead><tbody>' +
+      l.map(function (x) {
+        return '<tr><td><b>' + esc(x.name) + '</b><div class="muted num" style="font-size:11.5px">' + esc(x.id) + '</div></td><td class="num">' + esc(x.empno) + '</td><td>' + esc(x.title || (JOB[x.code] || {}).ar || '') + '<div class="muted num" style="font-size:11px">' + esc(jcode(x.code)) + '</div></td>' +
+          '<td>' + esc(deptName(x.dept)) + '</td><td>' + esc(x.br_ar || x.br_en || '') + '</td><td class="num">' + esc(x.date) + '</td><td><span class="pill">' + esc(x.reason) + '</span>' + (x.note ? '<div class="muted" style="font-size:11.5px;white-space:normal;max-width:220px">' + esc(x.note) + '</div>' : '') + '</td>' +
+          '<td style="font-size:12px">' + esc(x.by) + '<div class="muted num">' + esc(String(x.at).slice(0, 16)) + '</div></td>' +
+          '<td><div class="cact"><button class="btn sec sm" data-rs="' + esc(x.id) + '">إعادة للعمل</button><button class="btn ghost sm" data-rp="' + esc(x.id) + '" title="حذف نهائي من الأرشيف">' + ic('trash') + '</button></div></td></tr>';
+      }).join('') + '</tbody></table>' : '<div class="empty" style="padding:24px">' + (items.length ? 'لا نتائج بهذه الفلاتر' : 'لا يوجد موظفون في الأرشيف بعد. استخدم «أرشفة موظف» لمن ترك العمل.') + '</div>';
+  };
+  var load = function () {
+    api('listArchived', {}).then(function (r) {
+      items = r.items || [];
+      var ys = {}; items.forEach(function (x) { ys[x.date.slice(0, 4)] = 1; });
+      $('#rs_y').innerHTML = '<option value="">كل السنوات</option>' + Object.keys(ys).sort().reverse().map(function (y) { return '<option>' + y + '</option>'; }).join('');
+      draw();
+    }).catch(function (e) { $('#rs_t').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  };
+  ['#rs_q', '#rs_r', '#rs_y'].forEach(function (k) { $(k).oninput = draw; $(k).onchange = draw; });
+  $('#rs_t').onclick = function (e) {
+    var r = e.target.closest('[data-rs]'), p = e.target.closest('[data-rp]');
+    if (r) twoClick(r, 'تأكيد الإعادة', function () { api('restoreEmp', { id: r.dataset.rs }).then(reloadData).then(function () { toast('أُعيد الموظف إلى القائمة الحالية'); load(); }).catch(function (er) { toast(er.message); }); });
+    if (p) {
+      var x = items.filter(function (y) { return y.id === p.dataset.rp; })[0];
+      modal('<div class="mbox" style="width:min(480px,96vw)"><div class="card"><div class="hd"><h2>حذف نهائي — ' + esc(x.name) + '</h2></div><div class="bd stack"><p class="muted" style="margin:0">يُحذف من الأرشيف ولا يمكن إعادته من هنا. تبقى تقييماته المؤرشفة ومستنداته الموقّعة.</p>' +
+        '<label class="f">السبب (إلزامي)<input class="inp" id="rp_why" maxlength="300"></label><div class="msg" id="rp_msg"></div><div class="actions"><button class="btn danger" id="rp_go">' + ic('trash') + 'حذف نهائي</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
+      $('#rp_go').onclick = function () { var b = this; twoClick(b, 'تأكيد الحذف النهائي', function () { api('purgeArchived', { id: x.id, reason: $('#rp_why').value }).then(function () { closeModal(); toast('حُذف نهائياً'); load(); }).catch(function (er) { $('#rp_msg').className = 'msg err'; $('#rp_msg').textContent = er.message; }); }); };
+    }
+  };
+  load();
+};
+
+/* the employee form: archive (leaving work) next to delete */
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('#e_arch'); if (!b) return; var id = b.dataset.id; closeModal(); setTimeout(function () { archiveModal(id); }, 50);
+}, true);
 
 boot();
 })();
