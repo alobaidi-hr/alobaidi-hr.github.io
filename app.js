@@ -2801,7 +2801,7 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.6.0';
+var APP_VERSION = '4.6.1';
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
 var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
@@ -4569,7 +4569,7 @@ VIEWS.positions = function (v, shared) {
   };
   var buildDraft = function () {
     modal('<div class="mbox" style="width:min(560px,96vw)"><div class="card"><div class="hd"><h2>بناء الهيكل من البيانات الحالية</h2></div><div class="bd stack"><p style="margin:0">منصب واحد لكل وظيفة، فيه كل شاغليها، تحت المنصب الذي يشغله أغلب مدرائهم (والمدراء الآخرون ارتباط وظيفي منقّط). تُعرض المسودة قبل الحفظ.</p>' +
-      '<label class="tg" style="border:0"><input type="checkbox" id="pb_vac" checked><span class="tx">المقاعد المعتمدة من العدد في كل وصف وظيفي (والشاغر هو الفرق)</span></label>' +
+      '<label class="tg" style="border:0"><input type="checkbox" id="pb_vac" checked><span class="tx">المقاعد المعتمدة من العدد في كل وصف وظيفي، وكل وصف بلا شاغل منصب شاغر تحت من يرتبط به (مثل مدير المبيعات الوطني)</span></label>' +
       (D.list.length ? '<div class="msg err">سيحل محل الهيكل الحالي (' + D.list.length + ' منصب) بعد الحفظ.</div>' : '') +
       '<div class="msg" id="pb_msg"></div><div class="actions"><button class="btn pri" id="pb_go">إنشاء المسودة</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
     $('#pb_go').onclick = function () {

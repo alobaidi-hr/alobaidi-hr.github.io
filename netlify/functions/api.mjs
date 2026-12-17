@@ -1696,11 +1696,39 @@ const R = {
       g.count = g.emps.length;
       if (vacancies && g.jd) { const want = parseInt(String(((JOBS[g.jd].b.ov || {}).Headcount || [])[0] || '').replace(/[^\d]/g, ''), 10); if (want && want <= 200 && want > g.count) { vac += want - g.count; g.count = want; g.note = 'العدد المعتمد من الوصف الوظيفي'; } }
     }
+    /* job descriptions nobody holds become vacant positions (their headcount, else one seat), placed under whoever
+       the JD says it reports to; positions whose JD reports to a vacant role move under it, keeping their acting
+       line as a dotted one */
+    const reportsTo = (j) => { const r = (j && j.b && j.b.ov && j.b.ov['Reports To']) || []; return [r[0], r[1]].filter(Boolean).map((t) => String(t)); };
+    const posOfText = (txt) => { const id = byName.get(key(txt)); return id && posOfEmp.get(id); };
+    const added = [];
     if (vacancies) for (const j of SEED.jobs) {
       if (list.some((g) => g.jd === j.code)) continue;
-      const want = parseInt(String(((j.b.ov || {}).Headcount || [])[0] || '').replace(/[^\d]/g, ''), 10); if (!want || want > 200) continue;
-      const h = headOf.get(j.dept), hp = h && posOfEmp.get(h);
-      list.push({ id: 'P-' + String(++n).padStart(4, '0'), ar: j.ar || '', en: j.en || '', jd: j.code, dept: j.dept, parent: hp || '', dotted: [], emps: [], count: want, hire: 0, prio: '', target: '', note: 'وصف وظيفي بلا شاغل — العدد المعتمد' }); vac += want;
+      let want = parseInt(String(((j.b.ov || {}).Headcount || [])[0] || '').replace(/[^\d]/g, ''), 10); if (!want || want > 200) want = 1;
+      let parent = ''; for (const t of reportsTo(j)) { parent = posOfText(t) || ''; if (parent) break; }
+      if (!parent) { const h = headOf.get(j.dept); parent = (h && posOfEmp.get(h)) || ''; }
+      const g = { id: 'P-' + String(++n).padStart(4, '0'), ar: j.ar || '', en: j.en || '', jd: j.code, dept: j.dept, parent, dotted: [], emps: [], count: want, hire: 0, prio: '', target: '', note: 'وصف وظيفي بلا شاغل — شاغر' };
+      list.push(g); added.push(g); vac += want;
+    }
+    if (added.length) {
+      const fold = (t) => foldTitle(String(t || '').split(/\s+[—–-]\s+|\s*\(/)[0]);
+      const vacant = new Map(); for (const g of added) for (const t of [g.ar, g.en]) if (t) vacant.set(fold(t), g.id);
+      const par2 = new Map(list.map((g) => [g.id, g.parent]));
+      const cyc2 = (c, m) => { let x = m, k = 0; while (x && k++ < 3000) { if (x === c) return true; x = par2.get(x); } return false; };
+      for (const g of list) {
+        if (!g.jd || !g.emps.length) continue;
+        const v = reportsTo(JOBS[g.jd]).map((t) => vacant.get(fold(t))).find(Boolean);
+        if (!v || v === g.parent || cyc2(g.id, v)) continue;
+        if (g.parent) g.dotted = [g.parent, ...g.dotted.filter((d) => d !== g.parent)].slice(0, 6);
+        g.parent = v; par2.set(g.id, v);
+      }
+      /* roots left without a manager go under a vacant managing position of their own department */
+      const lvl = (t) => /(مدير|manager|head|رئيس|director)/i.test(String(t || ''));
+      for (const g of list) {
+        if (g.parent || added.includes(g)) continue;
+        const v = added.find((x) => x.dept && x.dept === g.dept && lvl(x.ar + ' ' + x.en) && !cyc2(g.id, x.id));
+        if (v) { g.parent = v.id; par2.set(g.id, v.id); }
+      }
     }
     return { list, vacancies: vac, roots: list.filter((o) => !o.parent).length, merged: SEED.emps.length - groups.size };
   },
