@@ -2800,7 +2800,7 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.4.0';
+var APP_VERSION = '4.5.0';
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
 var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
@@ -4259,255 +4259,354 @@ document.addEventListener('click', function (e) {
 }, true);
 
 ICON.edit = 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4';
-/* ================================================================ 4.4: «هيكل المناصب» — the position chart: filled, vacant and to-hire seats */
+/* ================================================================ 4.5: «هيكل المناصب» — the position chart, in the ERP chart's sheet */
 (function () {
   var st = document.createElement('style');
   st.textContent = [
     '.pz-top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}.pz-top h1{margin:0;font-family:var(--f-head);font-size:24px}',
     '.pz-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:12px}',
-    '.pz-k{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;cursor:pointer;text-align:start;font:inherit;color:var(--ink)}',
-    '.pz-k[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:-1px}.pz-k .v{font:700 26px var(--f-num)}.pz-k .l{font-size:12.5px;color:var(--muted)}',
-    '.pz-k.f .v{color:var(--ok)}.pz-k.v0 .v{color:var(--warn-ink,#b7791f)}.pz-k.h .v{color:var(--accent)}',
+    '.pz-k{background:var(--surface);border:1px solid var(--line);border-inline-start:3px solid #E15532;border-radius:10px;padding:10px 14px;display:flex;flex-direction:column;gap:2px;cursor:pointer;text-align:start;font:inherit;color:var(--ink)}',
+    '.pz-k[aria-pressed="true"]{outline:2px solid #E15532;outline-offset:-1px}.pz-k .v{font:700 24px var(--f-num)}.pz-k .l{font-size:12.5px;color:var(--muted)}',
     '.pz-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px}',
-    '.pz-bar .f{min-width:150px;flex:0 1 200px;font-size:12px}.pz-bar .inp{height:34px;padding-block:4px}.pz-bar .grow{flex:1}',
-    '.pz-wrap{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:auto;min-height:420px;max-height:calc(100vh - 230px);',
-    'background-image:radial-gradient(circle,color-mix(in srgb,var(--ink) 9%,transparent) 1px,transparent 1.2px);background-size:22px 22px}',
-    '.pz-zoom{position:sticky;top:10px;float:left;margin:10px;z-index:3;display:flex;flex-direction:column;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 4px 14px rgba(0,0,0,.08)}',
-    '.pz-zoom button{width:32px;height:30px;border:0;background:none;border-radius:7px;cursor:pointer;color:var(--ink);font:600 15px var(--f-num)}.pz-zoom button:hover{background:var(--surface2)}',
-    '.pz-canvas{display:inline-block;min-width:100%;padding:30px 30px 60px;transform-origin:top center}',
-    /* tree */
-    '.pz-tree,.pz-tree ul{display:flex;justify-content:center;padding:0;margin:0;list-style:none}',
-    '.pz-tree ul{padding-top:26px;position:relative}.pz-tree li{position:relative;padding:26px 8px 0;display:flex;flex-direction:column;align-items:center}',
-    '.pz-tree li::before,.pz-tree li::after{content:"";position:absolute;top:0;width:50%;height:26px;border-top:2px solid var(--line2)}',
-    '.pz-tree li::before{right:50%}.pz-tree li::after{left:50%;border-left:2px solid var(--line2)}',
-    '.pz-tree li:only-child::before,.pz-tree li:only-child::after{display:none}.pz-tree li:only-child{padding-top:26px}',
-    '.pz-tree li:only-child>.pz-stem{display:block}',
+    '.pz-bar .f{min-width:140px;flex:0 1 190px;font-size:12px}.pz-bar .inp{height:34px;padding-block:4px}.pz-bar .grow{flex:1}',
+    '.pz-wrap{position:relative;background:#e9e4df;border:1px solid var(--line);border-radius:12px;overflow:auto;min-height:420px;max-height:calc(100vh - 220px)}',
+    '.pz-wrap:fullscreen{max-height:none;border-radius:0;background:#e9e4df}.pz-wrap:-webkit-full-screen{max-height:none}',
+    '.pz-float{position:sticky;top:10px;z-index:5;display:flex;justify-content:flex-end;gap:6px;padding:10px 10px 0;pointer-events:none;height:0}',
+    '.pz-float>*{pointer-events:auto}.pz-tools{display:flex;gap:2px;background:#fff;border:1px solid #e6dfda;border-radius:10px;padding:3px;box-shadow:0 4px 14px rgba(0,0,0,.1);height:max-content}',
+    '.pz-tools button{min-width:32px;height:30px;border:0;background:none;border-radius:7px;cursor:pointer;color:#1d1b1f;font:600 14px var(--f-num);padding:0 8px}.pz-tools button:hover{background:#f4efeb}',
+    '.pz-canvas{display:inline-block;min-width:100%;padding:24px;transform-origin:top left}',
+    '.pz-dlg{position:absolute;top:52px;inset-inline-end:10px;z-index:6;width:300px;background:#fff;color:#1d1b1f;border:1px solid #e6dfda;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.2);padding:14px;display:grid;gap:10px;font-size:12.5px}',
+    '.pz-dlg select{width:100%}.pz-dlg label{display:grid;grid-template-columns:1fr 120px 40px;align-items:center;gap:8px}.pz-dlg output{font:600 12px var(--f-num);text-align:end}.pz-dlg .ck{grid-template-columns:auto 1fr}',
+    /* the sheet: as the ERP's chart */
+    '.org-sheet{background:#fff;color:#1d1b1f;border-radius:6px;box-shadow:0 8px 30px rgba(29,27,31,.12);width:max-content;min-width:100%;margin:0 auto;overflow:hidden}',
+    '.os-head{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:14px 24px;background:#1d1b1f;color:#fff;border-bottom:4px solid #e15532;direction:ltr}',
+    '.os-brand{display:flex;align-items:center;gap:12px}.os-brand img{height:54px;width:auto}.os-brand strong{display:block;font-size:16px;font-weight:700;letter-spacing:2px}.os-brand small{display:block;color:#e15532;font-weight:600;letter-spacing:2px;font-size:11px}',
+    '.os-title{text-align:center}.os-title strong{display:block;font-size:20px;font-weight:700;line-height:1.3;font-family:var(--f-head)}.os-title small{display:block;font-size:12px;letter-spacing:2px;opacity:.75}',
+    '.os-stats{display:flex;flex-direction:row-reverse;gap:16px;margin:0}.os-stats div{border-inline-start:2px solid #e15532;padding-inline-start:10px;text-align:start}.os-stats dt{font-size:11.5px;opacity:.75}.os-stats dd{margin:0;font:700 20px var(--f-num);color:#fff}',
+    '.os-body{position:relative;padding:28px 24px 22px;background:#faf7f5}',
+    '.os-wm{position:absolute;inset:0;background-position:center 46%;background-size:min(46%,520px);background-repeat:no-repeat;opacity:.07;pointer-events:none}',
+    '.os-legend{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 14px;padding:10px 24px;border-top:1px solid #e5e5ea;background:#fff;font-size:12.5px;color:#1d1b1f}',
+    '.os-legend>span{display:inline-flex;align-items:center;gap:6px}.os-legend i{width:12px;height:12px;border-radius:3px;display:inline-block}.os-legend .sep{width:1px;height:14px;background:#d0d0d8}',
+    '.os-legend .ln{width:26px;height:0;border-top:2px solid #1d1b1f}.os-legend .ln.d{border-top:2px dashed #e15532}',
+    '.os-foot{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px 24px;padding:12px 24px 0;background:#fff;border-top:1px solid #e5e5ea;direction:ltr;color:#1d1b1f}',
+    '.os-foot>div{display:grid;gap:1px;font-size:12px}.os-foot small{color:#6b6670;font-size:11px;font-weight:500}.os-foot strong{font-size:13px}.os-ref{text-align:center}.os-ref strong{color:#e15532;letter-spacing:.6px;font-family:var(--f-num)}.os-foot>div:nth-child(3){text-align:end}',
+    '.os-bar{grid-column:1/-1;display:flex!important;justify-content:space-between;margin:8px -24px 0;padding:7px 24px;background:#1d1b1f;color:#fff;font-size:11.5px;letter-spacing:1px;border-top:3px solid #e15532;font-weight:600}',
+    /* the tree (left-to-right geometry, right-to-left text), from the ERP */
+    '.pz-tree{width:max-content;min-width:100%;margin:0 auto;direction:ltr;text-align:center;position:relative}',
+    '.pz-tree ul,.pz-tree li{margin:0;padding:0;list-style:none}',
+    '.pz-tree ul{position:relative;display:flex;justify-content:center;padding-top:var(--gy,24px);flex-wrap:nowrap}',
+    '.pz-tree li{position:relative;display:flex;flex-direction:column;align-items:center;padding:var(--gy,24px) var(--gx,8px) 0}',
+    '.pz-tree li::before,.pz-tree li::after{content:"";position:absolute;top:0;right:50%;width:50%;height:var(--gy,24px);border-top:2px solid #1d1b1f}',
+    '.pz-tree li::after{right:auto;left:50%;border-left:2px solid #1d1b1f}',
+    '.pz-tree li:only-child::before,.pz-tree li:only-child::after{display:none}.pz-tree li:only-child{padding-top:0}',
     '.pz-tree li:first-child::before,.pz-tree li:last-child::after{border:0 none}',
-    '.pz-tree li:last-child::before{border-right:2px solid var(--line2);border-radius:0 8px 0 0}.pz-tree li:first-child::after{border-radius:8px 0 0 0}',
-    '[dir=rtl] .pz-tree li:last-child::before{border-right:0;border-left:2px solid var(--line2);border-radius:8px 0 0 0}[dir=rtl] .pz-tree li:first-child::after{border-left:0;border-right:2px solid var(--line2);border-radius:0 8px 0 0}',
-    '.pz-tree ul::before{content:"";position:absolute;top:0;left:50%;border-left:2px solid var(--line2);height:26px}',
-    '.pz-tree>li{padding-top:0}.pz-tree>li::before,.pz-tree>li::after{display:none}',
-    '.pz-stem{display:none;position:absolute;top:0;left:50%;height:26px;border-left:2px solid var(--line2)}',
-    /* stacked leaves */
-    '.pz-stack{display:flex;flex-direction:column;gap:8px;padding:26px 0 0 18px;position:relative;margin-top:0}',
-    '.pz-stack::before{content:"";position:absolute;top:0;inset-inline-start:0;bottom:30px;border-inline-start:2px solid var(--line2)}',
-    '.pz-stack>.pz-c{position:relative}.pz-stack>.pz-c::before{content:"";position:absolute;top:50%;inset-inline-start:-18px;width:16px;border-top:2px solid var(--line2)}',
-    /* card */
-    '.pz-c{width:230px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 6px rgba(20,16,24,.06);position:relative;text-align:start;overflow:hidden;transition:box-shadow .15s,transform .15s,opacity .2s}',
-    '.pz-c:hover{box-shadow:0 10px 24px rgba(20,16,24,.13)}.pz-c .band{height:5px;background:var(--dc,var(--accent))}',
-    '.pz-c .bd2{padding:10px 12px 10px}.pz-c .tt{font:700 13.5px var(--f-head);line-height:1.35}.pz-c .te{font-size:11px;color:var(--muted);margin-top:1px}',
-    '.pz-c .chips{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}.pz-c .cp.n{font-family:var(--f-num)}.pz-c .cp{font:600 10.5px var(--f-body);padding:1px 7px;border-radius:99px;background:var(--surface2);border:1px solid var(--line);color:var(--muted)}',
-    '.pz-c .who{display:flex;gap:9px;align-items:center;margin-top:9px;padding-top:9px;border-top:1px dashed var(--line)}',
-    '.pz-c .av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:700 13px var(--f-head);color:#fff;background:linear-gradient(160deg,var(--dc,var(--accent)),color-mix(in srgb,var(--dc,var(--accent)) 55%,#000));flex:none}',
-    '.pz-c .nm{font-size:12.5px;font-weight:600;line-height:1.3}.pz-c .nm small{display:block;font:11px var(--f-body);color:var(--muted);font-weight:400}',
-    '.pz-c .st{position:absolute;top:10px;inset-inline-end:10px;font-size:10.5px;font-weight:700;border-radius:99px;padding:2px 8px}',
-    '.pz-c.s-f .st{background:var(--ok-soft);color:var(--ok)}.pz-c.s-v{border-style:dashed;border-color:var(--warn,#d69e2e)}.pz-c.s-v .st{background:var(--warn-soft);color:var(--warn-ink,#975a16)}',
-    '.pz-c.s-v .av,.pz-c.s-h .av{background:var(--surface2);color:var(--muted);border:1px dashed var(--line2)}',
-    '.pz-c.s-h{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}.pz-c.s-h .st{background:var(--accent);color:#fff}',
-    '.pz-c .ft{display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:11px;color:var(--muted)}',
-    '.pz-c .tg{border:1px solid var(--line2);background:var(--surface);border-radius:99px;font:600 11px var(--f-num);padding:1px 8px;cursor:pointer;color:var(--ink)}',
-    '.pz-c .ed{display:none;gap:4px;position:absolute;bottom:8px;inset-inline-end:8px}.pz-edit .pz-c .ed{display:flex}',
-    '.pz-c .ed button{width:26px;height:24px;border-radius:7px;border:1px solid var(--line2);background:var(--surface);cursor:pointer;display:grid;place-items:center;color:var(--ink)}.pz-c .ed svg{width:13px;height:13px}',
-    '.pz-edit .pz-c{cursor:grab}.pz-c.drag{opacity:.4}.pz-c.over{outline:3px dashed var(--accent);outline-offset:3px}',
-    '.pz-dim .pz-c:not(.hit){opacity:.28}.pz-c.hit{box-shadow:0 0 0 3px var(--accent)}',
-    '.pz-c.compact{width:210px}.pz-c.compact .bd2{padding:8px 10px}.pz-c.compact .chips{display:none}',
-    /* cards view */
-    '.pz-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;padding:16px}.pz-grid .pz-c{width:auto}',
-    '.pz-dh{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin-top:8px;font:700 15px var(--f-head)}.pz-dh i{width:12px;height:12px;border-radius:4px;background:var(--dc)}.pz-dh .muted{font:12px var(--f-body)}',
-    '.pz-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}.pz-legend span{display:inline-flex;gap:6px;align-items:center}.pz-legend i{width:12px;height:12px;border-radius:4px;display:inline-block}',
-    '@media print{body.pz-print .top,body.pz-print .appbar,body.pz-print .fpanel,body.pz-print .vfoot,body.pz-print .pz-top .actions,body.pz-print .pz-bar,body.pz-print .pz-zoom,body.pz-print .pz-kpis{display:none!important}body.pz-print .pz-wrap{max-height:none;overflow:visible;border:0;background:none}body.pz-print .view{max-width:none}}',
-    '@media (max-width:760px){.pz-c{width:190px}.pz-wrap{max-height:none}}'
+    '.pz-tree li:last-child::before{border-right:2px solid #1d1b1f;border-radius:0 7px 0 0}.pz-tree li:first-child::after{border-radius:7px 0 0 0}',
+    '.pz-tree ul ul::before{content:"";position:absolute;top:0;left:50%;height:var(--gy,24px);border-left:2px solid #1d1b1f}',
+    '.pz-tree>ul{padding-top:0}.pz-tree>ul>li{padding-top:0}.pz-tree>ul>li::before,.pz-tree>ul>li::after{display:none}',
+    '.pz-tree>ul>li+li{margin-inline-start:24px}',
+    '.pz-stackli{padding-top:var(--gy,24px)!important}.pz-stackli::before,.pz-stackli::after{display:none!important}',
+    '.pz-stackli>.pz-stem{display:block;position:absolute;top:0;left:50%;height:var(--gy,24px);border-left:2px solid #1d1b1f}',
+    '.pz-stack{display:flex;flex-direction:column;gap:8px;padding:8px;border:1px solid #e6dfda;border-radius:8px;background:rgba(29,27,31,.04);direction:rtl}',
+    '.pz-stack>header{display:flex;justify-content:space-between;gap:8px;padding:2px 4px 2px;color:#6b6670;font-size:11.5px}',
+    /* the card */
+    '.pz-node{position:relative;display:flex;flex-direction:column;align-items:center}',
+    '.pz-c{width:var(--cw,196px);display:grid;gap:2px;padding:9px 10px 8px;border:1px solid #e6dfda;border-top:4px solid var(--dc,#8a94a6);border-radius:7px;background:#fff;color:#1d1b1f;box-shadow:0 1px 3px rgba(29,27,31,.08);direction:rtl;text-align:center;font-size:var(--fs,13px);position:relative;transition:box-shadow .15s,opacity .2s}',
+    '.pz-c:hover{box-shadow:0 8px 22px rgba(29,27,31,.16)}',
+    '.pz-c .tt{font-weight:700;font-size:1.04em;line-height:1.35;font-family:var(--f-head)}.pz-c .te{font-size:.84em;color:#5d5760;line-height:1.3}',
+    '.pz-c .bdg{justify-self:center;max-width:100%;margin-top:3px;padding:2px 9px;border-radius:999px;color:#fff;font-size:.84em;font-weight:600;line-height:1.35;font-family:var(--f-num)}',
+    '.pz-c .seat{display:flex;justify-content:center;gap:8px;margin-top:5px;font-size:.84em;color:#5d5760}.pz-c .seat b{color:#1d1b1f}',
+    '.pz-c .sbar{height:5px;border-radius:99px;background:#efe9e4;overflow:hidden;display:flex;margin:3px 6px 0}.pz-c .sbar i{display:block;height:100%}',
+    '.pz-c .ppl{display:grid;gap:2px;margin-top:6px;padding-top:6px;border-top:1px dashed #e6dfda;text-align:start}',
+    '.pz-c .ppl span{display:flex;justify-content:space-between;gap:6px;font-size:.88em;line-height:1.35}.pz-c .ppl small{color:#8a838d;font-family:var(--f-num);font-size:.86em}',
+    '.pz-c .ppl .more{color:#e15532;font-weight:600;justify-content:center}.pz-c .ppl .vac{color:#975a16;justify-content:center;font-weight:600}',
+    '.pz-c .hire{position:absolute;top:-11px;inset-inline-start:8px;background:#e15532;color:#fff;border-radius:99px;font-size:10.5px;font-weight:700;padding:1px 8px;box-shadow:0 2px 6px rgba(225,85,50,.35)}',
+    '.pz-c.s-vac{border-style:dashed;border-top-style:solid;background:#fffdf8}',
+    '.pz-c .pz-dot{font-size:.8em;color:#e15532;border-top:1px dashed #e6dfda;padding-top:3px;margin-top:3px}',
+    '.pz-tg{position:relative;z-index:1;min-width:26px;height:20px;margin-top:-6px;padding:0 7px;border:1px solid #e6dfda;border-radius:999px;background:#fff;color:#e15532;font:700 12px var(--f-num);cursor:pointer}',
+    '.pz-ed{display:none;gap:4px;justify-content:center;margin-top:5px}.pz-edit .pz-ed{display:flex}.pz-ed button{width:26px;height:24px;border-radius:7px;border:1px solid #e6dfda;background:#fff;cursor:pointer;display:grid;place-items:center;color:#1d1b1f}.pz-ed svg{width:13px;height:13px}',
+    '.pz-edit .pz-c{cursor:grab}.pz-node.drag{opacity:.4}.pz-node.over>.pz-c{outline:3px dashed #e15532;outline-offset:3px}',
+    '.pz-dim .pz-c:not(.hit){opacity:.25}.pz-c.hit{box-shadow:0 0 0 3px #e15532}',
+    '.m-compact .pz-c .te,.m-compact .pz-c .ppl,.m-compact .pz-c .pz-dot{display:none}',
+    '.pz-svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}',
+    /* cards and table views */
+    '.pz-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--cw,196px),1fr));gap:14px;padding:18px;direction:rtl}.pz-grid .pz-c{width:auto}',
+    '.pz-dh{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin-top:6px;font:700 15px var(--f-head);color:#1d1b1f}.pz-dh i{width:12px;height:12px;border-radius:3px;background:var(--dc)}.pz-dh span{font:12px var(--f-body);color:#6b6670}',
+    '.pz-pick{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px}.pz-pick label{display:flex;gap:8px;align-items:center;padding:4px 6px;border-radius:6px;font-size:13px}.pz-pick label:hover{background:var(--surface2)}.pz-pick small{color:var(--muted);margin-inline-start:auto}',
+    '@page{size:landscape;margin:8mm}',
+    '@media print{body.pz-print .top,body.pz-print .appbar,body.pz-print .fpanel,body.pz-print .vfoot,body.pz-print .pz-top,body.pz-print .pz-bar,body.pz-print .pz-float,body.pz-print .pz-kpis,body.pz-print #pzfoot{display:none!important}',
+    'body.pz-print .pz-wrap{max-height:none;overflow:visible;border:0;background:none}body.pz-print .view{max-width:none;padding:0}body.pz-print .org-sheet{box-shadow:none}body.pz-print .os-head,body.pz-print .os-bar{-webkit-print-color-adjust:exact;print-color-adjust:exact}}',
+    '@media (max-width:760px){.pz-wrap{max-height:none}.os-head{flex-wrap:wrap}}'
   ].join('\n');
   document.head.appendChild(st);
 })();
 ICON.sitemap = 'M10 3h4v4h-4zM4 17h4v4H4zM16 17h4v4h-4zM12 7v5M6 17v-3h12v3';
-APPS.splice(2, 0, { id: 'pos', icon: 'sitemap', ar: 'هيكل المناصب', en: 'Position chart', c: ['#3F51B5', '#26317A'], sm: 'المناصب: المشغولة والشاغرة والمطلوب توظيفها، بمخطط كامل',
-  tabs: [['positions', 'sitemap', 'هيكل المناصب']] });
-var _routeOk1 = routeOk;
-routeOk = function (r) { if (r === 'positions') return isAdmin() || /^(gm|ceo|ops)$/.test(role()); return _routeOk1(r); };
+if (!ICON.edit) ICON.edit = 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4';
+ICON.full = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
+ICON.sliders = 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4';
+if (!APPS.some(function (a) { return a.id === 'pos'; })) APPS.splice(2, 0, { id: 'pos', icon: 'sitemap', ar: 'هيكل المناصب', en: 'Position chart', c: ['#E15532', '#1D1B1F'], sm: 'المناصب المعتمدة: المشغول والشاغر والمطلوب توظيفه، بمخطط هرمي كامل', tabs: [['positions', 'sitemap', 'هيكل المناصب']] });
+APPS.forEach(function (a) { if (a.id === 'pos') { a.c = ['#E15532', '#1D1B1F']; a.sm = 'المناصب المعتمدة: المشغول والشاغر والمطلوب توظيفه، بمخطط هرمي كامل'; } });
+if (!routeOk._pos) { var _routeOk1 = routeOk; routeOk = function (r) { if (r === 'positions') return isAdmin() || /^(gm|ceo|ops)$/.test(role()); return _routeOk1(r); }; routeOk._pos = 1; }
 LIVE_ACT['pos-save'] = 'تعديل هيكل المناصب';
 
-var DEPT_COLORS = ['#E15532', '#2D7FC1', '#1E9E6A', '#7A5BC2', '#C98A12', '#D6336C', '#0F8C7E', '#3B4A63', '#B4233C', '#5E6B2E', '#3F51B5', '#8E5F07', '#2F855A', '#6B46C1', '#C05621', '#2C7A7B'];
-function deptColor(no) { var i = S.data.depts.map(function (d) { return d.no; }).indexOf(+no); return DEPT_COLORS[(i < 0 ? 0 : i) % DEPT_COLORS.length]; }
-function posState(p) { return p.emp ? 'f' : p.hire ? 'h' : 'v'; }
-var POS_LABEL = { f: 'مشغول', v: 'شاغر', h: 'مطلوب توظيف' };
+/* colours, as the ERP's chart: department on the card's top border, level on the title badge */
+var PZ_DEPT = ['#E15532', '#1D1B1F', '#C9821C', '#2F6F5E', '#8C3B2A', '#4A5568', '#B8651B', '#3E7CB1', '#7A4B8C', '#5C6B2F', '#A33B55', '#2B6777'];
+function pzDept(no) { var h = 0, id = String(no || ''); if (!id || id === '0') return '#8a94a6'; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return PZ_DEPT[h % PZ_DEPT.length]; }
+var PZ_LEVEL = { manager: '#1D1B1F', supervisor: '#E15532', staff: '#6B6670' };
+function pzLevel(t) { t = String(t || '').toLowerCase(); if (/(مدير|manager|director|رئيس|head|chief|ceo|gm\b)/.test(t)) return 'manager'; if (/(مشرف|supervisor|leader|قائد|senior|أقدم|أول|مسؤول)/.test(t)) return 'supervisor'; return 'staff'; }
+function pzState(p) { var n = (p.emps || []).length; return n >= p.count ? 'full' : n ? 'part' : 'vac'; }
+var PZ_ST = { full: 'مشغول بالكامل', part: 'شاغر جزئياً', vac: 'شاغر' };
 
 VIEWS.positions = function (v) {
-  var D = { list: [], rev: 0, canEdit: false }, ui = LS.get('pos-ui', null) || {};
-  var st = { view: ui.view || 'chart', q: '', dept: '', state: '', edit: false, zoom: ui.zoom || 1, open: {}, depth: ui.depth || 3 };
-  var saveUi = function () { LS.set('pos-ui', { view: st.view, zoom: st.zoom, depth: st.depth }); };
-  v.innerHTML = '<div class="pz-top"><div><h1>هيكل المناصب</h1><div class="muted" id="pzsub">المناصب لا الأشخاص: ما هو مشغول، وما هو شاغر، وما نحتاج توظيفه</div></div>' +
+  var D = { list: [], rev: 0, canEdit: false }, ui = Object.assign({ view: 'chart', depth: 3, cw: 196, fs: 13, gx: 8, gy: 24, mode: 'std', names: 5, dotted: true, stack: true, zoom: 0 }, LS.get('pos-ui2', null) || {});
+  var st = { q: '', dept: '', state: '', edit: false, open: {} };
+  var saveUi = function () { LS.set('pos-ui2', ui); };
+  var ref = function () { var d = new Date(), p = function (n) { return String(n).padStart(2, '0'); }; return 'POS-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(); };
+  v.innerHTML = '<div class="pz-top"><div><h1>هيكل المناصب</h1><div class="muted" id="pzsub"></div></div>' +
     '<div class="actions" style="margin:0"><div class="seg" id="pzview"><button data-v="chart">المخطط</button><button data-v="cards">البطاقات</button><button data-v="table">الجدول</button></div>' +
     '<button class="btn sec sm" id="pzxl">' + ic('xls') + 'Excel</button><button class="btn sec sm" id="pzpr">' + ic('print') + 'طباعة / PDF</button>' +
     '<button class="btn pri sm" id="pzedit" hidden>' + ic('edit') + 'وضع التعديل</button></div></div>' +
     '<div class="pz-kpis" id="pzk"></div>' +
-    '<div class="pz-bar"><label class="f">بحث<input class="inp" id="pzq" type="search" placeholder="منصب، موظف، رقم، رمز…"></label>' +
+    '<div class="pz-bar"><label class="f">بحث<input class="inp" id="pzq" type="search" placeholder="منصب، شاغل، رقم، رمز…"></label>' +
     '<label class="f">القسم<select class="inp" id="pzd"><option value="">كل الأقسام</option>' + S.data.depts.map(function (d) { return '<option value="' + d.no + '">' + esc(d.ar || d.en) + '</option>'; }).join('') + '</select></label>' +
-    '<label class="f">المستوى الظاهر<select class="inp" id="pzdep"><option value="2">مستويان</option><option value="3">3 مستويات</option><option value="4">4 مستويات</option><option value="99">الكل</option></select></label>' +
-    '<span class="grow"></span><div class="pz-legend"><span><i style="background:var(--ok)"></i>مشغول</span><span><i style="background:var(--warn,#d69e2e)"></i>شاغر</span><span><i style="background:var(--accent)"></i>مطلوب توظيف</span></div>' +
-    '<span id="pzedbar" hidden style="display:flex;gap:6px"><button class="btn sec sm" id="pzadd">' + ic('plus') + 'منصب بلا مرجع</button><button class="btn ghost sm" id="pzbuild">بناء من البيانات الحالية</button></span></div>' +
-    '<div class="pz-wrap" id="pzw"><div class="loading"><div class="spin"></div></div></div>' +
+    '<label class="f">المستويات الظاهرة<select class="inp" id="pzdep"><option value="1">مستوى واحد</option><option value="2">مستويان</option><option value="3">3 مستويات</option><option value="4">4 مستويات</option><option value="99">الكل</option></select></label>' +
+    '<span class="grow"></span><span id="pzedbar" hidden style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sec sm" id="pzadd">' + ic('plus') + 'منصب جديد</button><button class="btn sec sm" id="pzmerge">دمج المناصب المكررة</button><button class="btn ghost sm" id="pzbuild">بناء من البيانات الحالية</button></span></div>' +
+    '<div class="pz-wrap" id="pzw"><div class="loading" style="padding:30px"><div class="spin"></div></div></div>' +
     '<p class="muted" style="font-size:12px;margin-top:8px" id="pzfoot"></p>';
   var byId = {}, kids = {}, P = function (id) { return byId[id]; };
   var index = function () {
     byId = {}; kids = {}; D.list.forEach(function (p) { byId[p.id] = p; });
     D.list.forEach(function (p) { var k = p.parent && byId[p.parent] ? p.parent : ''; (kids[k] = kids[k] || []).push(p); });
-    Object.keys(kids).forEach(function (k) { kids[k].sort(function (a, b) { return (a.order || 0) - (b.order || 0); }); });
+    Object.keys(kids).forEach(function (k) { kids[k].sort(function (a, b) { var la = { manager: 0, supervisor: 1, staff: 2 }; return (kids[b.id] || []).length - (kids[a.id] || []).length || la[pzLevel(a.ar + ' ' + a.en)] - la[pzLevel(b.ar + ' ' + b.en)] || (a.order || 0) - (b.order || 0); }); });
   };
-  var subtree = function (id) { var n = { t: 0, f: 0, v: 0, h: 0 }; (kids[id] || []).forEach(function (c) { var s = subtree(c.id); n.t += 1 + s.t; n[posState(c)]++; n.f += s.f; n.v += s.v; n.h += s.h; }); return n; };
+  var sub = function (id) { var n = { pos: 0, seats: 0, emps: 0 }; (kids[id] || []).forEach(function (c) { var s = sub(c.id); n.pos += 1 + s.pos; n.seats += c.count + s.seats; n.emps += c.emps.length + s.emps; }); return n; };
   var matches = function (p) {
-    if (st.state && posState(p) !== st.state) return false;
+    if (st.state === 'hire' ? !(p.hire > 0) : st.state && pzState(p) !== st.state) return false;
     if (st.dept && String(p.dept) !== String(st.dept)) return false;
     var w = foldQ(st.q).split(' ').filter(Boolean); if (!w.length) return !!(st.state || st.dept);
-    var k = foldQ([p.ar, p.en, p.jd, jcode(p.jd || ''), p.id, deptName(p.dept), p.occ && p.occ.name, p.occ && p.occ.empno, p.note].join(' '));
+    var k = foldQ([p.ar, p.en, p.jd, jcode(p.jd || ''), deptName(p.dept), p.note].concat((p.occ || []).map(function (o) { return o.name + ' ' + o.empno; })).join(' '));
     return w.every(function (x) { return k.indexOf(x) >= 0; });
   };
   var filtering = function () { return !!(st.q.trim() || st.state || st.dept); };
-  var card = function (p, compact) {
-    var s = posState(p), sub = subtree(p.id), o = p.occ, hasK = (kids[p.id] || []).length;
-    return '<div class="pz-c s-' + s + (compact ? ' compact' : '') + (filtering() && matches(p) ? ' hit' : '') + '" data-pid="' + esc(p.id) + '" style="--dc:' + deptColor(p.dept) + '"><div class="band"></div><span class="st">' + POS_LABEL[s] + '</span><div class="bd2">' +
-      '<div class="tt" style="padding-inline-end:70px">' + esc(p.ar || p.en) + '</div>' + (p.en && p.ar ? '<div class="te">' + esc(p.en) + '</div>' : '') +
-      '<div class="chips">' + (p.jd ? '<span class="cp n" title="الوصف الوظيفي">' + esc(jcode(p.jd)) + '</span>' : '') + '<span class="cp">' + esc(deptName(p.dept) || '—') + '</span></div>' +
-      '<div class="who"><span class="av">' + (o ? esc((o.name || '?').trim().charAt(0)) : (s === 'h' ? '+' : '؟')) + '</span><span class="nm">' +
-      (o ? esc(o.name) + '<small>' + esc(o.empno || '') + (o.br ? ' · ' + esc(o.br) : '') + '</small>' : s === 'h' ? 'مطلوب توظيف' + '<small>' + (p.prio === 'urgent' ? 'عاجل' : 'عادي') + (p.target ? ' · ' + esc(p.target) : '') + '</small>' : 'شاغر<small>' + esc(p.note ? p.note.slice(0, 40) : 'بانتظار قرار') + '</small>') + '</span></div>' +
-      '<div class="ft"><span>' + (sub.t ? sub.t + ' منصب تحته' + (sub.v + sub.h ? ' · ' + (sub.v + sub.h) + ' غير مشغول' : '') : '') + '</span>' + (hasK && st.view === 'chart' ? '<button class="tg" data-tg="' + esc(p.id) + '">' + (isOpen(p) ? '−' : '+' + (kids[p.id] || []).length) + '</button>' : '') + '</div></div>' +
-      (D.canEdit ? '<div class="ed"><button data-pe="' + esc(p.id) + '" title="تعديل">' + ic('edit') + '</button><button data-pa="' + esc(p.id) + '" title="إضافة منصب تحته">' + ic('plus') + '</button></div>' : '') + '</div>';
+  var hitC = {}; var hasHit = function (id) { if (hitC[id] !== undefined) return hitC[id]; return (hitC[id] = (kids[id] || []).some(function (c) { return matches(c) || hasHit(c.id); })); };
+  var depthOf = {}; var isOpen = function (p) { if (st.open[p.id] !== undefined) return st.open[p.id]; return (depthOf[p.id] || 0) < ui.depth - 1 || (filtering() && hasHit(p.id)); };
+  var card = function (p) {
+    var s = pzState(p), lv = pzLevel(p.ar + ' ' + p.en), n = p.emps.length, occ = p.occ || [], vac = p.count - n;
+    var names = ui.mode === 'detail' ? occ.length : ui.mode === 'compact' ? 0 : ui.names;
+    return '<div class="pz-c s-' + s + (filtering() && matches(p) ? ' hit' : '') + '" data-pid="' + esc(p.id) + '" style="--dc:' + pzDept(p.dept) + '">' +
+      (p.hire > 0 ? '<span class="hire">مطلوب توظيف ' + p.hire + (p.prio === 'urgent' ? ' · عاجل' : '') + '</span>' : '') +
+      '<span class="tt">' + esc(p.ar || p.en) + '</span>' + (p.en && p.ar ? '<span class="te">' + esc(p.en) + '</span>' : '') +
+      '<span class="bdg" style="background:' + PZ_LEVEL[lv] + '">' + esc(p.jd ? jcode(p.jd) : deptName(p.dept) || '—') + '</span>' +
+      '<span class="seat"><span>المعتمد <b>' + p.count + '</b></span><span>المشغول <b>' + n + '</b></span>' + (vac > 0 ? '<span>الشاغر <b style="color:#975a16">' + vac + '</b></span>' : '') + '</span>' +
+      '<span class="sbar"><i style="width:' + (p.count ? n / p.count * 100 : 0) + '%;background:#2F6F5E"></i><i style="width:' + (p.count ? Math.min(p.hire, vac) / p.count * 100 : 0) + '%;background:#E15532"></i></span>' +
+      (names || (!n && ui.mode !== 'compact') ? '<span class="ppl">' + occ.slice(0, names).map(function (o) { return '<span title="' + esc(o.name) + '"><b style="font-weight:600">' + esc(o.name) + '</b><small>' + esc(o.empno || '') + '</small></span>'; }).join('') +
+        (occ.length > names && names ? '<span class="more">+' + (occ.length - names) + ' آخرون</span>' : '') + (!n ? '<span class="vac">— شاغر —</span>' : '') + '</span>' : '') +
+      ((p.dotted || []).length ? '<span class="pz-dot">⋯ يرتبط وظيفياً بـ: ' + esc(p.dotted.map(function (d) { var x = P(d); return x ? x.ar || x.en : ''; }).filter(Boolean).join('، ')) + '</span>' : '') +
+      (D.canEdit ? '<span class="pz-ed"><button data-pe="' + esc(p.id) + '" title="تعديل">' + ic('edit') + '</button><button data-pa="' + esc(p.id) + '" title="منصب تحته">' + ic('plus') + '</button></span>' : '') + '</div>';
   };
-  var depthOf = {}; var isOpen = function (p) { if (st.open[p.id] !== undefined) return st.open[p.id]; return (depthOf[p.id] || 0) < st.depth - 1 || (filtering() && hasHit(p.id)); };
-  var hitCache = {}; var hasHit = function (id) { if (hitCache[id] !== undefined) return hitCache[id]; var r = (kids[id] || []).some(function (c) { return matches(c) || hasHit(c.id); }); hitCache[id] = r; return r; };
-  var branch = function (p, d) {
+  var node = function (p, d) {
     depthOf[p.id] = d; var ks = kids[p.id] || [], open = isOpen(p);
-    if (!ks.length || !open) return '<li><span class="pz-stem"></span>' + card(p) + '</li>';
+    var tg = ks.length ? '<button class="pz-tg" data-tg="' + esc(p.id) + '" title="' + (open ? 'طي' : 'عرض ما تحته') + '">' + (open ? '−' : '+' + ks.length) + '</button>' : '';
+    var self = '<div class="pz-node" data-node="' + esc(p.id) + '">' + card(p) + tg + '</div>';
+    if (!ks.length || !open) return '<li>' + self + '</li>';
     var leaves = ks.every(function (c) { return !(kids[c.id] || []).length; });
-    if (leaves && ks.length > 1) return '<li><span class="pz-stem"></span>' + card(p) + '<div class="pz-stack">' + ks.map(function (c) { depthOf[c.id] = d + 1; return card(c, true); }).join('') + '</div></li>';
-    return '<li><span class="pz-stem"></span>' + card(p) + '<ul>' + ks.map(function (c) { return branch(c, d + 1); }).join('') + '</ul></li>';
+    if (ui.stack && leaves && ks.length > 1) { ks.forEach(function (c) { depthOf[c.id] = d + 1; }); return '<li>' + self + '<ul><li class="pz-stackli"><span class="pz-stem"></span><div class="pz-stack"><header><span>' + ks.length + ' مناصب</span><span>' + ks.reduce(function (t, c) { return t + c.emps.length; }, 0) + ' موظف</span></header>' + ks.map(function (c) { return '<div class="pz-node" data-node="' + esc(c.id) + '">' + card(c) + '</div>'; }).join('') + '</div></li></ul></li>'; }
+    return '<li>' + self + '<ul>' + ks.map(function (c) { return node(c, d + 1); }).join('') + '</ul></li>';
   };
+  var totals = function () { var t = { pos: D.list.length, seats: 0, emps: 0, vac: 0, hire: 0, depts: {} }; D.list.forEach(function (p) { t.seats += p.count; t.emps += p.emps.length; t.vac += Math.max(0, p.count - p.emps.length); t.hire += p.hire || 0; if (p.dept) t.depts[p.dept] = 1; }); return t; };
   var drawKpis = function () {
-    var n = { t: D.list.length, f: 0, v: 0, h: 0 }; D.list.forEach(function (p) { n[posState(p)]++; });
-    var pct = n.t ? Math.round(n.f / n.t * 100) : 0;
-    $('#pzk').innerHTML = [['', 'كل المناصب', n.t, ''], ['f', 'مشغول', n.f, 'f'], ['v', 'شاغر', n.v, 'v0'], ['h', 'مطلوب توظيف', n.h, 'h']].map(function (k) { return '<button class="pz-k ' + k[3] + '" data-st="' + k[0] + '" aria-pressed="' + (st.state === k[0]) + '"><span class="v">' + k[2] + '</span><span class="l">' + k[1] + '</span></button>'; }).join('') +
-      '<div class="pz-k" style="cursor:default"><span class="v">' + pct + '%</span><span class="l">نسبة الإشغال</span><div class="pbar" style="margin-top:6px"><i class="ok" style="width:' + pct + '%"></i></div></div>';
-    $('#pzsub').textContent = D.at ? 'آخر تعديل: ' + D.at.slice(0, 16) + ' — ' + D.by : 'المناصب لا الأشخاص: ما هو مشغول، وما هو شاغر، وما نحتاج توظيفه';
+    var t = totals(), pct = t.seats ? Math.round(t.emps / t.seats * 100) : 0;
+    $('#pzk').innerHTML = [['', 'المناصب', t.pos], ['full', 'المقاعد المعتمدة', t.seats], ['part', 'المشغول', t.emps], ['vac', 'الشاغر', t.vac], ['hire', 'مطلوب توظيفه', t.hire]].map(function (k, i) { return '<button class="pz-k" data-st="' + (i < 2 ? (i ? 'full' : '') : k[0]) + '" aria-pressed="' + (st.state === k[0] && i !== 1) + '"><span class="v">' + k[2] + '</span><span class="l">' + k[1] + '</span></button>'; }).join('') +
+      '<div class="pz-k" style="cursor:default"><span class="v">' + pct + '%</span><span class="l">نسبة الإشغال</span></div>';
+    $('#pzsub').textContent = D.at ? 'آخر تعديل: ' + D.at.slice(0, 16) + ' — ' + D.by : 'المناصب المعتمدة وشاغلوها: المشغول والشاغر والمطلوب توظيفه';
   };
+  var sheet = function (inner) {
+    var t = totals(), shown = Object.keys(t.depts).slice(0, 14);
+    return '<div class="org-sheet"><header class="os-head"><div class="os-brand"><img src="' + esc(shieldSrc()) + '" alt=""><div><strong>LAITH AL-OBAIDI GROUP</strong><small>HUMAN RESOURCES · POSITIONS</small></div></div>' +
+      '<div class="os-title"><strong>هيكل المناصب – العراق</strong><small>Position Structure – Iraq</small></div>' +
+      '<dl class="os-stats"><div><dt>المناصب</dt><dd>' + t.pos + '</dd></div><div><dt>المقاعد</dt><dd>' + t.seats + '</dd></div><div><dt>المشغول</dt><dd>' + t.emps + '</dd></div><div><dt>الشاغر</dt><dd>' + t.vac + '</dd></div><div><dt>للتوظيف</dt><dd>' + t.hire + '</dd></div></dl></header>' +
+      '<div class="os-body"><span class="os-wm" style="background-image:url(\'' + esc(shieldSrc()) + '\')"></span>' + inner + '</div>' +
+      '<div class="os-legend">' + shown.map(function (no) { return '<span><i style="background:' + pzDept(no) + '"></i>' + esc(deptName(+no)) + '</span>'; }).join('') + '<span class="sep"></span>' +
+      '<span><i style="background:' + PZ_LEVEL.manager + '"></i>مدراء</span><span><i style="background:' + PZ_LEVEL.supervisor + '"></i>مشرفون</span><span><i style="background:' + PZ_LEVEL.staff + '"></i>موظفون</span><span class="sep"></span>' +
+      '<span><span class="ln"></span>ارتباط مباشر</span><span><span class="ln d"></span>ارتباط وظيفي</span></div>' +
+      '<footer class="os-foot"><div><small>طُبع / صُدّر بواسطة</small><strong>' + esc(S.user.name) + '</strong><small>' + esc(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })) + '</small></div>' +
+      '<div class="os-ref"><small>الرقم المرجعي</small><strong>' + ref() + '</strong></div>' +
+      '<div><small>أُعدّ النظام بواسطة</small><strong>Aws Firas Al-Shalal</strong><small>HR Manager – Iraq · Laith Al-Obaidi Group</small></div>' +
+      '<div class="os-bar"><span>HR Portal | Position Management</span><span>CONFIDENTIAL – INTERNAL USE</span></div></footer></div>';
+  };
+  var applyVars = function (el) { el.style.setProperty('--cw', ui.cw + 'px'); el.style.setProperty('--fs', ui.fs + 'px'); el.style.setProperty('--gx', ui.gx + 'px'); el.style.setProperty('--gy', ui.gy + 'px'); };
   var draw = function () {
-    index(); hitCache = {}; depthOf = {}; drawKpis();
-    $$('#pzview button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.v === st.view); });
-    var eb = $('#pzedit'); if (eb) { eb.classList.toggle('pri', !st.edit); eb.classList.toggle('sec', st.edit); eb.innerHTML = ic('edit') + (st.edit ? 'إنهاء التعديل' : 'وضع التعديل'); $('#pzedbar').hidden = !st.edit; }
-    var w = $('#pzw'); w.classList.toggle('pz-edit', st.edit); w.classList.toggle('pz-dim', filtering() && st.view === 'chart');
+    index(); hitC = {}; depthOf = {}; drawKpis();
+    $$('#pzview button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.v === ui.view); });
+    var eb = $('#pzedit'); eb.classList.toggle('pri', !st.edit); eb.classList.toggle('sec', st.edit); eb.innerHTML = ic('edit') + (st.edit ? 'إنهاء التعديل' : 'وضع التعديل'); $('#pzedbar').hidden = !st.edit;
+    var w = $('#pzw'); w.classList.toggle('pz-edit', st.edit); w.classList.toggle('pz-dim', filtering() && ui.view === 'chart'); w.classList.toggle('m-compact', ui.mode === 'compact');
     if (!D.list.length) {
-      w.innerHTML = '<div class="empty" style="padding:40px;text-align:center"><div style="font:700 17px var(--f-head);margin-bottom:6px">لا يوجد هيكل مناصب بعد</div>' + (D.canEdit ? 'ابنِ مسودة من بيانات الموظفين الحالية (كل موظف منصب تحت مديره) ثم عدّلها، أو أضف المناصب يدوياً.<div class="actions" style="justify-content:center;margin-top:14px"><button class="btn pri" id="pzb0">بناء من البيانات الحالية</button><button class="btn sec" id="pza0">إضافة منصب</button></div>' : 'لم تُنشئ الموارد البشرية الهيكل بعد.') + '</div>';
+      w.innerHTML = '<div class="empty" style="padding:44px;text-align:center;background:#fff"><div style="font:700 17px var(--f-head);margin-bottom:6px">لا يوجد هيكل مناصب بعد</div>' + (D.canEdit ? 'ابنِ مسودة من البيانات الحالية: منصب واحد لكل وظيفة وفيه كل شاغليها، تحت منصب مديرهم، ثم عدّلها.<div class="actions" style="justify-content:center;margin-top:14px"><button class="btn pri" id="pzb0">بناء من البيانات الحالية</button><button class="btn sec" id="pza0">إضافة منصب</button></div>' : 'لم تُنشئ الموارد البشرية الهيكل بعد.') + '</div>';
       if ($('#pzb0')) { $('#pzb0').onclick = buildDraft; $('#pza0').onclick = function () { editPos(null, ''); }; }
       return;
     }
-    if (st.view === 'chart') {
+    var float = '<div class="pz-float"><div class="pz-tools"><button data-z="1" title="تكبير">+</button><button data-z="-1" title="تصغير">−</button><button data-z="0" title="ملاءمة الشاشة">⤢</button><button data-z="100" title="الحجم الأصلي">1:1</button>' +
+      '<button data-full title="ملء الشاشة">' + ic('full').replace('<svg', '<svg width="15" height="15"') + '</button><button data-set title="إعدادات العرض">' + ic('sliders').replace('<svg', '<svg width="15" height="15"') + '</button></div></div>';
+    if (ui.view === 'chart') {
       var roots = kids[''] || [];
-      w.innerHTML = '<div class="pz-zoom"><button data-z="1" title="تكبير">+</button><button data-z="-1" title="تصغير">−</button><button data-z="0" title="ملاءمة">⤢</button></div><div class="pz-canvas" id="pzc" style="transform:scale(' + st.zoom + ')"><ul class="pz-tree">' + roots.map(function (p) { return branch(p, 0); }).join('') + '</ul></div>';
-    } else if (st.view === 'cards') {
+      w.innerHTML = float + '<div class="pz-canvas" id="pzc">' + sheet('<div class="pz-tree" id="pzt"><ul>' + roots.map(function (p) { return node(p, 0); }).join('') + '</ul></div>') + '</div>';
+    } else if (ui.view === 'cards') {
       var l = D.list.filter(function (p) { return !filtering() || matches(p); }), byD = {};
       l.forEach(function (p) { (byD[p.dept] = byD[p.dept] || []).push(p); });
-      w.innerHTML = '<div class="pz-grid">' + S.data.depts.concat([{ no: 0, ar: 'بلا قسم' }]).filter(function (d) { return byD[d.no]; }).map(function (d) {
-        var ps = byD[d.no], f = ps.filter(function (p) { return p.emp; }).length;
-        return '<div class="pz-dh" style="--dc:' + deptColor(d.no) + '"><i></i>' + esc(d.ar || d.en) + ' <span class="muted">' + ps.length + ' منصب · ' + f + ' مشغول · ' + (ps.length - f) + ' غير مشغول</span></div>' + ps.map(function (p) { return card(p); }).join('');
-      }).join('') + '</div>' + (l.length ? '' : '<div class="empty" style="padding:24px">لا نتائج</div>');
+      w.innerHTML = float + '<div class="pz-canvas" id="pzc">' + sheet('<div class="pz-grid">' + S.data.depts.concat([{ no: 0, ar: 'بلا قسم' }]).filter(function (d) { return byD[d.no]; }).map(function (d) {
+        var ps = byD[d.no], seats = 0, em = 0; ps.forEach(function (p) { seats += p.count; em += p.emps.length; });
+        return '<div class="pz-dh" style="--dc:' + pzDept(d.no) + '"><i></i>' + esc(d.ar || d.en) + ' <span>' + ps.length + ' منصب · ' + seats + ' مقعد · ' + em + ' مشغول · ' + (seats - em) + ' شاغر</span></div>' + ps.map(function (p) { return '<div class="pz-node" data-node="' + esc(p.id) + '">' + card(p) + '</div>'; }).join('');
+      }).join('') + '</div>') + '</div>';
     } else {
       var rows = D.list.filter(function (p) { return !filtering() || matches(p); });
-      w.innerHTML = '<div class="tw" style="padding:0"><table class="t"><thead><tr><th>المنصب</th><th>الرمز</th><th>القسم</th><th>الحالة</th><th>الشاغل</th><th>الرقم الوظيفي</th><th>يرتبط بـ</th><th>تحته</th><th>ملاحظة</th></tr></thead><tbody>' +
-        rows.map(function (p) { var s = posState(p), pr = P(p.parent); return '<tr data-row="' + esc(p.id) + '"><td><b>' + esc(p.ar || p.en) + '</b><div class="muted" style="font-size:11px">' + esc(p.en || '') + '</div></td><td class="num">' + esc(p.jd ? jcode(p.jd) : '') + '</td><td>' + esc(deptName(p.dept)) + '</td><td>' + POS_LABEL[s] + (s === 'h' && p.prio === 'urgent' ? ' (عاجل)' : '') + '</td><td>' + esc(p.occ ? p.occ.name : '') + '</td><td class="num">' + esc(p.occ ? p.occ.empno : '') + '</td><td>' + esc(pr ? (pr.ar || pr.en) + (pr.occ ? ' — ' + pr.occ.name : '') : '—') + '</td><td class="num">' + subtree(p.id).t + '</td><td style="white-space:normal;font-size:12px">' + esc(p.note || '') + (p.target ? ' · ' + esc(p.target) : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      w.innerHTML = '<div class="tw" style="padding:0;background:var(--surface)"><table class="t"><thead><tr><th>المنصب</th><th>الرمز</th><th>القسم</th><th>المعتمد</th><th>المشغول</th><th>الشاغر</th><th>مطلوب توظيف</th><th>الشاغلون</th><th>يرتبط بـ</th><th>ارتباط وظيفي</th><th>ملاحظة</th></tr></thead><tbody>' +
+        rows.map(function (p) { var pr = P(p.parent); return '<tr data-row="' + esc(p.id) + '"><td><b>' + esc(p.ar || p.en) + '</b><div class="muted" style="font-size:11px">' + esc(p.en || '') + '</div></td><td class="num">' + esc(p.jd ? jcode(p.jd) : '') + '</td><td>' + esc(deptName(p.dept)) + '</td><td class="num">' + p.count + '</td><td class="num">' + p.emps.length + '</td><td class="num">' + Math.max(0, p.count - p.emps.length) + '</td><td class="num">' + (p.hire || '') + (p.prio === 'urgent' ? ' (عاجل)' : '') + '</td><td style="white-space:normal;font-size:12px;min-width:200px">' + esc((p.occ || []).map(function (o) { return o.name; }).join('، ')) + '</td><td>' + esc(pr ? pr.ar || pr.en : '—') + '</td><td>' + esc((p.dotted || []).map(function (d) { var x = P(d); return x ? x.ar || x.en : ''; }).join('، ')) + '</td><td style="white-space:normal;font-size:12px">' + esc(p.note || '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
     }
-    $('#pzfoot').textContent = st.view === 'chart' ? 'اضغط + تحت أي بطاقة لعرض من تحتها' + (D.canEdit && st.edit ? '. في وضع التعديل: اسحب أي بطاقة وأفلتها على بطاقة أخرى لنقلها تحتها، أو استخدم ✎ و+.' : '.') : '';
-    if (st.edit && st.view !== 'table') bindDrag();
+    var c = $('#pzc'); if (c) { applyVars(c); if (!ui.zoom) fit(true); else c.style.transform = 'scale(' + ui.zoom + ')'; }
+    if (ui.view === 'chart') requestAnimationFrame(drawDotted);
+    $('#pzfoot').textContent = ui.view === 'chart' ? 'الخط المتصل ارتباط مباشر، والمنقّط البرتقالي ارتباط وظيفي. اضغط + تحت أي بطاقة لعرض ما تحتها، و«إعدادات العرض» لتغيير المقاسات.' + (st.edit ? ' في وضع التعديل: اسحب بطاقة وأفلتها على أخرى لنقلها تحتها.' : '') : '';
+    if (st.edit && ui.view !== 'table') bindDrag();
+  };
+  /* dotted (functional) lines: drawn over the tree from each card up to the positions it also reports to */
+  var drawDotted = function () {
+    var t = $('#pzt'); if (!t || !ui.dotted) return; var old = $('.pz-svg', t); if (old) old.remove();
+    var scale = ui.zoom || 1, base = t.getBoundingClientRect(), pos = function (id) { var el = t.querySelector('[data-node="' + id + '"] > .pz-c'); if (!el) return null; var r = el.getBoundingClientRect(); return { x: (r.left - base.left + r.width / 2) / scale, top: (r.top - base.top) / scale, bot: (r.bottom - base.top) / scale, l: (r.left - base.left) / scale, r: (r.right - base.left) / scale }; };
+    var paths = [];
+    D.list.forEach(function (p) { (p.dotted || []).forEach(function (d) { var a = pos(p.id), b = pos(d); if (!a || !b) return;
+      var y1 = a.top, y2 = b.bot, mid = Math.min(y1 - 10, y2 + (y1 - y2) / 2); if (y1 < y2) { mid = Math.max(a.bot, b.bot) + 14; paths.push('M' + a.x + ' ' + a.bot + ' V' + mid + ' H' + b.x + ' V' + b.bot); return; }
+      paths.push('M' + a.x + ' ' + y1 + ' V' + mid + ' H' + b.x + ' V' + y2); }); });
+    if (!paths.length) return;
+    t.insertAdjacentHTML('beforeend', '<svg class="pz-svg" width="' + t.scrollWidth + '" height="' + t.scrollHeight + '" aria-hidden="true">' + paths.map(function (d) { return '<path d="' + d + '" fill="none" stroke="#E15532" stroke-width="2" stroke-dasharray="6 5" stroke-linejoin="round"/>'; }).join('') + '</svg>');
+  };
+  var fit = function (quiet) { var w = $('#pzw'), c = $('#pzc'); if (!c) return; c.style.transform = 'scale(1)'; var s = Math.min(1, (w.clientWidth - 8) / c.scrollWidth); s = Math.max(.15, Math.floor(s * 100) / 100); c.style.transform = 'scale(' + s + ')'; c.style.height = ''; if (!quiet) { ui.zoom = s; saveUi(); } else ui.zoom = ui.zoom || 0; c.dataset.s = s; if (quiet && !ui.zoom) c.dataset.fit = 1; setTimeout(function () { sizeBox(s); }, 0); };
+  var sizeBox = function (s) { var c = $('#pzc'); if (!c) return; c.style.marginBottom = -(c.offsetHeight * (1 - s)) + 'px'; c.style.marginRight = ''; };
+  var setZoom = function (z) { ui.zoom = Math.min(2, Math.max(.15, Math.round(z * 100) / 100)); saveUi(); var c = $('#pzc'); if (c) { c.style.transform = 'scale(' + ui.zoom + ')'; sizeBox(ui.zoom); requestAnimationFrame(drawDotted); } };
+  var settings = function () {
+    var w = $('#pzw'), old = $('.pz-dlg', w); if (old) { old.remove(); return; }
+    var r = function (k, l, mn, mx, stp, u) { return '<label>' + l + '<input type="range" data-u="' + k + '" min="' + mn + '" max="' + mx + '" step="' + stp + '" value="' + ui[k] + '"><output>' + ui[k] + (u || '') + '</output></label>'; };
+    w.insertAdjacentHTML('afterbegin', '<div class="pz-dlg" role="dialog" aria-label="إعدادات العرض"><b style="font:700 14px var(--f-head)">إعدادات العرض</b>' +
+      r('cw', 'عرض البطاقة', 140, 320, 4, 'px') + r('fs', 'حجم الخط', 10, 18, 0.5, 'px') + r('gx', 'المسافة الأفقية', 2, 40, 1, 'px') + r('gy', 'المسافة العمودية', 12, 70, 2, 'px') + r('names', 'أسماء ظاهرة في البطاقة', 0, 20, 1, '') +
+      '<label style="grid-template-columns:1fr 1fr">طريقة العرض<select class="inp" data-u="mode" style="height:32px"><option value="compact">مختصر (المناصب فقط)</option><option value="std">قياسي</option><option value="detail">مفصّل (كل الأسماء)</option></select></label>' +
+      '<label class="ck"><input type="checkbox" data-u="dotted"' + (ui.dotted ? ' checked' : '') + '>إظهار الارتباط الوظيفي (المنقّط)</label><label class="ck"><input type="checkbox" data-u="stack"' + (ui.stack ? ' checked' : '') + '>رصّ المناصب الطرفية عمودياً</label>' +
+      '<div style="display:flex;gap:6px"><button class="btn ghost sm" data-reset>القيم الافتراضية</button><button class="btn sec sm" data-close-dlg>إغلاق</button></div></div>');
+    var d = $('.pz-dlg', w); $('[data-u="mode"]', d).value = ui.mode;
+    d.addEventListener('input', function (e) { var k = e.target.dataset.u; if (!k) return; var val = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'range' ? +e.target.value : e.target.value; ui[k] = val; saveUi();
+      var o = e.target.nextElementSibling; if (o && o.tagName === 'OUTPUT') o.textContent = val + (/cw|fs|gx|gy/.test(k) ? 'px' : '');
+      var c = $('#pzc'); if (c && /cw|fs|gx|gy/.test(k)) { applyVars(c); requestAnimationFrame(drawDotted); } else { var keep = $('.pz-dlg', w); keep.remove(); draw(); w.insertAdjacentElement('afterbegin', keep); } });
+    d.addEventListener('click', function (e) { if (e.target.closest('[data-close-dlg]')) d.remove(); if (e.target.closest('[data-reset]')) { ui = Object.assign(ui, { cw: 196, fs: 13, gx: 8, gy: 24, mode: 'std', names: 5, dotted: true, stack: true, zoom: 0 }); saveUi(); d.remove(); draw(); } });
   };
   var save = function (msg) {
     var list = D.list.map(function (p, i) { var o = Object.assign({}, p); delete o.occ; o.order = i; return o; });
-    return api('positionsSave', { list: list, rev: D.rev }).then(function (r) { D.rev = r.rev; D.at = r.at; D.by = S.user.name; if (msg) toast(msg); return load(true); }).catch(function (e) { toast(e.message); return load(true); });
+    return api('positionsSave', { list: list, rev: D.rev }).then(function (r) { D.rev = r.rev; if (msg) toast(msg); return load(); }).catch(function (e) { toast(e.message); return load(); });
   };
   var nextId = function () { var m = 0; D.list.forEach(function (p) { var n = +String(p.id).slice(2); if (n > m) m = n; }); return 'P-' + String(m + 1).padStart(4, '0'); };
-  var wouldCycle = function (id, newParent) { var x = newParent, k = 0; while (x && k++ < 3000) { if (x === id) return true; x = (P(x) || {}).parent; } return false; };
+  var wouldCycle = function (id, np) { var x = np, k = 0; while (x && k++ < 3000) { if (x === id) return true; x = (P(x) || {}).parent; } return false; };
   var editPos = function (id, parent) {
-    var p = id ? P(id) : { id: nextId(), ar: '', en: '', jd: '', dept: parent && P(parent) ? P(parent).dept : '', parent: parent || '', emp: '', hire: false, prio: '', target: '', note: '' };
-    var taken = {}; D.list.forEach(function (x) { if (x.emp && x.id !== p.id) taken[x.emp] = x; });
-    var empOpts = S.data.emps.slice().sort(function (a, b) { return a[1].localeCompare(b[1], 'ar'); });
+    var p = id ? P(id) : { id: nextId(), ar: '', en: '', jd: '', dept: parent && P(parent) ? P(parent).dept : '', parent: parent || '', dotted: [], emps: [], count: 1, hire: 0, prio: '', target: '', note: '', occ: [] };
+    var holderOf = {}; D.list.forEach(function (x) { if (x.id !== p.id) x.emps.forEach(function (e) { holderOf[e] = x; }); });
     var desc = {}; (function mark(x) { (kids[x] || []).forEach(function (c) { desc[c.id] = 1; mark(c.id); }); })(p.id);
-    modal('<div class="mbox" style="width:min(640px,96vw)"><div class="card"><div class="hd"><h2>' + (id ? 'تعديل منصب' : 'منصب جديد') + '</h2><span class="en num">' + esc(p.id) + '</span></div><div class="bd stack">' +
-      '<label class="f">الوصف الوظيفي (اختياري — يملأ المسمى)<select class="inp" id="pp_jd"><option value="">—</option>' + S.data.jobs.slice().sort(function (a, b) { return (a.ar || '').localeCompare(b.ar || '', 'ar'); }).map(function (j) { return '<option value="' + esc(j.code) + '"' + (j.code === p.jd ? ' selected' : '') + '>' + esc(j.ar || j.en) + ' — ' + esc(jcode(j.code)) + '</option>'; }).join('') + '</select></label>' +
+    var others = D.list.filter(function (x) { return x.id !== p.id && !desc[x.id]; });
+    var emps = S.data.emps.slice().sort(function (a, b) { return a[1].localeCompare(b[1], 'ar'); });
+    modal('<div class="mbox" style="width:min(720px,96vw)"><div class="card"><div class="hd"><h2>' + (id ? 'تعديل منصب' : 'منصب جديد') + '</h2><span class="en num">' + esc(p.id) + '</span></div><div class="bd stack" style="max-height:74vh;overflow:auto">' +
+      '<label class="f">الوصف الوظيفي (يملأ المسمى والقسم)<select class="inp" id="pp_jd"><option value="">—</option>' + S.data.jobs.slice().sort(function (a, b) { return (a.ar || '').localeCompare(b.ar || '', 'ar'); }).map(function (j) { return '<option value="' + esc(j.code) + '"' + (j.code === p.jd ? ' selected' : '') + '>' + esc(j.ar || j.en) + ' — ' + esc(jcode(j.code)) + '</option>'; }).join('') + '</select></label>' +
       '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">المسمى بالعربي<input class="inp" id="pp_ar" value="' + esc(p.ar) + '" maxlength="120"></label><label class="f">Title (EN)<input class="inp" id="pp_en" value="' + esc(p.en) + '" maxlength="120" dir="ltr"></label></div>' +
       '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">القسم<select class="inp" id="pp_d"><option value="">—</option>' + S.data.depts.map(function (d) { return '<option value="' + d.no + '"' + (String(d.no) === String(p.dept) ? ' selected' : '') + '>' + esc(d.ar || d.en) + '</option>'; }).join('') + '</select></label>' +
-      '<label class="f">يرتبط بـ (المنصب الأعلى)<select class="inp" id="pp_par"><option value="">— قمة الهيكل —</option>' + D.list.filter(function (x) { return x.id !== p.id && !desc[x.id]; }).map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === p.parent ? ' selected' : '') + '>' + esc(x.ar || x.en) + (x.occ ? ' — ' + esc(x.occ.name) : ' (' + POS_LABEL[posState(x)] + ')') + '</option>'; }).join('') + '</select></label></div>' +
-      '<label class="f">الشاغل الحالي<select class="inp" id="pp_emp"><option value="">— غير مشغول —</option>' + empOpts.map(function (e) { var t = taken[e[0]]; return '<option value="' + esc(e[0]) + '"' + (e[0] === p.emp ? ' selected' : '') + '>' + esc(e[1]) + ' — ' + esc(profileOf(e[0]).empno || e[0]) + (t ? ' (يشغل الآن: ' + esc(t.ar || t.en) + ')' : '') + '</option>'; }).join('') + '</select></label>' +
-      '<div id="pp_vac" class="stack"><label class="tg" style="border:0"><input type="checkbox" id="pp_hire"' + (p.hire ? ' checked' : '') + '><span class="tx">مطلوب توظيف<small>غير المحدد يبقى «شاغر» حتى يُقرَّر.</small></span></label>' +
-      '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">الأولوية<select class="inp" id="pp_prio"><option value="">عادية</option><option value="urgent"' + (p.prio === 'urgent' ? ' selected' : '') + '>عاجلة</option></select></label><label class="f">شهر التوظيف المستهدف<input class="inp" type="month" id="pp_tg" value="' + esc(p.target || '') + '"></label></div></div>' +
+      '<label class="f">يرتبط مباشرة بـ (خط متصل)<select class="inp" id="pp_par"><option value="">— قمة الهيكل —</option>' + others.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === p.parent ? ' selected' : '') + '>' + esc(x.ar || x.en) + '</option>'; }).join('') + '</select></label></div>' +
+      '<label class="f">يرتبط وظيفياً بـ (خط منقّط، حتى 6)<select class="inp" id="pp_dot" multiple size="4">' + D.list.filter(function (x) { return x.id !== p.id; }).map(function (x) { return '<option value="' + esc(x.id) + '"' + ((p.dotted || []).indexOf(x.id) >= 0 ? ' selected' : '') + '>' + esc(x.ar || x.en) + '</option>'; }).join('') + '</select></label>' +
+      '<div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr;gap:10px"><label class="f">المقاعد المعتمدة<input class="inp" type="number" min="1" max="999" id="pp_cnt" value="' + p.count + '"></label><label class="f">مطلوب توظيف<input class="inp" type="number" min="0" max="999" id="pp_hire" value="' + (p.hire || 0) + '"></label>' +
+      '<label class="f">الأولوية<select class="inp" id="pp_prio"><option value="">عادية</option><option value="urgent"' + (p.prio === 'urgent' ? ' selected' : '') + '>عاجلة</option></select></label><label class="f">شهر التوظيف<input class="inp" type="month" id="pp_tg" value="' + esc(p.target || '') + '"></label></div>' +
+      '<div class="f">الشاغلون (<span id="pp_n">' + p.emps.length + '</span>)<input class="inp" id="pp_fq" placeholder="ابحث عن موظف…" style="margin:4px 0"><div class="pz-pick" id="pp_pick">' + emps.map(function (e) { var h = holderOf[e[0]]; return '<label data-k="' + esc(foldQ(e[1] + ' ' + (profileOf(e[0]).empno || '') + ' ' + e[0])) + '"><input type="checkbox" value="' + esc(e[0]) + '"' + (p.emps.indexOf(e[0]) >= 0 ? ' checked' : '') + '>' + esc(e[1]) + ' <span class="muted num" style="font-size:11px">' + esc(profileOf(e[0]).empno || e[0]) + '</span>' + (h ? '<small>في: ' + esc(h.ar || h.en) + '</small>' : '') + '</label>'; }).join('') + '</div></div>' +
       '<label class="f">ملاحظة<input class="inp" id="pp_note" value="' + esc(p.note || '') + '" maxlength="400"></label>' +
-      '<div class="msg" id="pp_msg"></div><div class="actions"><button class="btn pri" id="pp_ok">حفظ</button><button class="btn sec" data-close>إلغاء</button>' + (id ? '<button class="btn danger" id="pp_del" style="margin-inline-start:auto">' + ic('trash') + 'حذف المنصب</button>' : '') + '</div></div></div></div>');
-    var vac = function () { $('#pp_vac').hidden = !!$('#pp_emp').value; }; $('#pp_emp').onchange = vac; vac();
+      '<div class="msg" id="pp_msg"></div></div><div class="bd" style="border-top:1px solid var(--line)"><div class="actions" style="margin:0"><button class="btn pri" id="pp_ok">حفظ</button><button class="btn sec" data-close>إلغاء</button>' + (id ? '<button class="btn danger" id="pp_del" style="margin-inline-start:auto">' + ic('trash') + 'حذف المنصب</button>' : '') + '</div></div></div></div>');
+    $('#pp_fq').oninput = function () { var q = foldQ(this.value); $$('#pp_pick label').forEach(function (l) { l.hidden = q && l.dataset.k.indexOf(q) < 0; }); };
+    $('#pp_pick').onchange = function () { var n = $$('#pp_pick input:checked').length; $('#pp_n').textContent = n; if (+$('#pp_cnt').value < n) $('#pp_cnt').value = n; };
     $('#pp_jd').onchange = function () { var j = JOB[this.value]; if (!j) return; $('#pp_ar').value = j.ar || ''; $('#pp_en').value = j.en || ''; $('#pp_d').value = j.dept; };
     $('#pp_ok').onclick = function () {
-      var o = { id: p.id, ar: $('#pp_ar').value.trim(), en: $('#pp_en').value.trim(), jd: $('#pp_jd').value, dept: +$('#pp_d').value || 0, parent: $('#pp_par').value, emp: $('#pp_emp').value, hire: $('#pp_hire').checked, prio: $('#pp_prio').value, target: $('#pp_tg').value, note: $('#pp_note').value.trim(), order: p.order };
+      var chosen = $$('#pp_pick input:checked').map(function (x) { return x.value; });
+      var o = { id: p.id, ar: $('#pp_ar').value.trim(), en: $('#pp_en').value.trim(), jd: $('#pp_jd').value, dept: +$('#pp_d').value || 0, parent: $('#pp_par').value, dotted: Array.prototype.slice.call($('#pp_dot').selectedOptions).map(function (x) { return x.value; }).slice(0, 6),
+        emps: chosen, count: Math.max(chosen.length, +$('#pp_cnt').value || 1), hire: Math.max(0, +$('#pp_hire').value || 0), prio: $('#pp_prio').value, target: $('#pp_tg').value, note: $('#pp_note').value.trim(), order: p.order };
       if (!o.ar && !o.en) { $('#pp_msg').className = 'msg err'; $('#pp_msg').textContent = 'اكتب المسمى'; return; }
-      if (o.emp && taken[o.emp]) { var t = taken[o.emp]; t.emp = ''; t.occ = null; }
-      if (o.emp) o.hire = false;
+      o.hire = Math.min(o.hire, o.count - o.emps.length);
+      chosen.forEach(function (e) { var h = holderOf[e]; if (h) h.emps = h.emps.filter(function (x) { return x !== e; }); });
       if (id) Object.assign(byId[id], o); else D.list.push(o);
       closeModal(); save(id ? 'حُفظ المنصب' : 'أُضيف المنصب');
     };
-    if ($('#pp_del')) $('#pp_del').onclick = function () {
-      var b = this, ks = kids[p.id] || [];
-      twoClick(b, ks.length ? 'حذف ونقل ' + ks.length + ' منصباً إلى الأعلى' : 'تأكيد الحذف', function () { ks.forEach(function (c) { c.parent = p.parent; }); D.list = D.list.filter(function (x) { return x.id !== p.id; }); closeModal(); save('حُذف المنصب'); });
+    if ($('#pp_del')) $('#pp_del').onclick = function () { var b = this, ks = kids[p.id] || []; twoClick(b, ks.length ? 'حذف ونقل ' + ks.length + ' منصباً إلى الأعلى' : 'تأكيد الحذف', function () { ks.forEach(function (c) { c.parent = p.parent; }); D.list = D.list.filter(function (x) { return x.id !== p.id; }); D.list.forEach(function (x) { x.dotted = (x.dotted || []).filter(function (d) { return d !== p.id; }); }); closeModal(); save('حُذف المنصب'); }); };
+  };
+  /* duplicates: one position per job description (or per title inside a department) */
+  var mergeDup = function () {
+    var key = function (p) { return p.jd ? 'J:' + p.jd : 'T:' + p.dept + ':' + foldQ(p.ar || p.en); }, groups = {};
+    D.list.forEach(function (p) { (groups[key(p)] = groups[key(p)] || []).push(p); });
+    var dup = Object.keys(groups).filter(function (k) { return groups[k].length > 1; });
+    if (!dup.length) { toast('لا توجد مناصب مكررة'); return; }
+    var n = dup.reduce(function (t, k) { return t + groups[k].length - 1; }, 0);
+    modal('<div class="mbox" style="width:min(560px,96vw)"><div class="card"><div class="hd"><h2>دمج المناصب المكررة</h2></div><div class="bd stack"><p style="margin:0">' + dup.length + ' منصباً مكرراً (' + n + ' بطاقة زائدة) ستُدمج: بطاقة واحدة لكل منصب فيها كل شاغليه، ومقاعدها مجموع المقاعد، وما تحتها ينتقل إليها.</p><div class="pz-pick">' + dup.map(function (k) { var g = groups[k]; return '<label style="display:block"><b>' + esc(g[0].ar || g[0].en) + '</b> — ' + g.length + ' بطاقات، ' + g.reduce(function (t, p) { return t + p.emps.length; }, 0) + ' موظف</label>'; }).join('') + '</div><div class="actions"><button class="btn pri" id="md_go">دمج</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
+    $('#md_go').onclick = function () {
+      var drop = {};
+      dup.forEach(function (k) {
+        var g = groups[k].slice().sort(function (a, b) { return b.emps.length - a.emps.length || (a.order || 0) - (b.order || 0); }), keep = g[0], ids = {};
+        g.forEach(function (p) { ids[p.id] = 1; });
+        var pv = {}; g.forEach(function (p) { if (p.parent && !ids[p.parent]) pv[p.parent] = (pv[p.parent] || 0) + 1 + p.emps.length; });
+        var best = Object.keys(pv).sort(function (a, b) { return pv[b] - pv[a]; })[0]; if (best && !wouldCycle(keep.id, best)) keep.parent = best;
+        g.slice(1).forEach(function (p) { keep.emps = keep.emps.concat(p.emps); keep.count += p.count; keep.hire = (keep.hire || 0) + (p.hire || 0); keep.dotted = (keep.dotted || []).concat(p.dotted || []); if (p.note && keep.note.indexOf(p.note) < 0) keep.note = (keep.note + ' ' + p.note).trim().slice(0, 400); drop[p.id] = keep.id; });
+        keep.dotted = keep.dotted.filter(function (d, i, a) { return a.indexOf(d) === i && !ids[d] && d !== keep.parent; }).slice(0, 6);
+      });
+      D.list = D.list.filter(function (p) { return !drop[p.id]; });
+      D.list.forEach(function (p) { if (drop[p.parent]) p.parent = drop[p.parent]; if (wouldCycle(p.id, p.parent)) p.parent = ''; p.dotted = (p.dotted || []).map(function (d) { return drop[d] || d; }).filter(function (d, i, a) { return d !== p.id && a.indexOf(d) === i; }); });
+      closeModal(); save('دُمجت ' + n + ' بطاقة مكررة');
     };
   };
   var bindDrag = function () {
     var drag = null;
-    $$('.pz-c', $('#pzw')).forEach(function (c) {
-      c.setAttribute('draggable', 'true');
-      c.addEventListener('dragstart', function (e) { drag = c.dataset.pid; c.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', drag); } catch (x) {} });
-      c.addEventListener('dragend', function () { c.classList.remove('drag'); $$('.pz-c.over').forEach(function (o) { o.classList.remove('over'); }); });
-      c.addEventListener('dragover', function (e) { if (drag && drag !== c.dataset.pid) { e.preventDefault(); c.classList.add('over'); } });
-      c.addEventListener('dragleave', function () { c.classList.remove('over'); });
-      c.addEventListener('drop', function (e) {
-        e.preventDefault(); c.classList.remove('over'); var to = c.dataset.pid, me = P(drag); if (!me || drag === to) return;
-        if (wouldCycle(drag, to)) { toast('لا يمكن نقل منصب تحت منصب يتبعه'); return; }
-        me.parent = to; st.open[to] = true; save('نُقل «' + (me.ar || me.en) + '» تحت «' + (P(to).ar || P(to).en) + '»');
-      });
+    $$('.pz-node', $('#pzw')).forEach(function (c) {
+      var cd = c.querySelector('.pz-c'); cd.setAttribute('draggable', 'true');
+      cd.addEventListener('dragstart', function (e) { drag = c.dataset.node; c.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', drag); } catch (x) {} });
+      cd.addEventListener('dragend', function () { c.classList.remove('drag'); $$('.pz-node.over').forEach(function (o) { o.classList.remove('over'); }); });
+      cd.addEventListener('dragover', function (e) { if (drag && drag !== c.dataset.node) { e.preventDefault(); c.classList.add('over'); } });
+      cd.addEventListener('dragleave', function () { c.classList.remove('over'); });
+      cd.addEventListener('drop', function (e) { e.preventDefault(); c.classList.remove('over'); var to = c.dataset.node, me = P(drag); if (!me || drag === to) return; if (wouldCycle(drag, to)) { toast('لا يمكن نقل منصب تحت منصب يتبعه'); return; } me.parent = to; me.dotted = (me.dotted || []).filter(function (d) { return d !== to; }); st.open[to] = true; save('نُقل «' + (me.ar || me.en) + '» تحت «' + (P(to).ar || P(to).en) + '»'); });
     });
   };
   var buildDraft = function () {
-    modal('<div class="mbox" style="width:min(560px,96vw)"><div class="card"><div class="hd"><h2>بناء الهيكل من البيانات الحالية</h2></div><div class="bd stack"><p style="margin:0">كل موظف يصير منصباً مشغولاً تحت منصب مديره (المدير المباشر، وإلا الاسم في «يرتبط بـ»، وإلا رئيس القسم). تُعرض المسودة قبل الحفظ.</p>' +
-      '<label class="tg" style="border:0"><input type="checkbox" id="pb_vac" checked><span class="tx">إضافة مناصب شاغرة حتى العدد المعتمد في كل وصف وظيفي</span></label>' +
+    modal('<div class="mbox" style="width:min(560px,96vw)"><div class="card"><div class="hd"><h2>بناء الهيكل من البيانات الحالية</h2></div><div class="bd stack"><p style="margin:0">منصب واحد لكل وظيفة، فيه كل شاغليها، تحت المنصب الذي يشغله أغلب مدرائهم (والمدراء الآخرون ارتباط وظيفي منقّط). تُعرض المسودة قبل الحفظ.</p>' +
+      '<label class="tg" style="border:0"><input type="checkbox" id="pb_vac" checked><span class="tx">المقاعد المعتمدة من العدد في كل وصف وظيفي (والشاغر هو الفرق)</span></label>' +
       (D.list.length ? '<div class="msg err">سيحل محل الهيكل الحالي (' + D.list.length + ' منصب) بعد الحفظ.</div>' : '') +
       '<div class="msg" id="pb_msg"></div><div class="actions"><button class="btn pri" id="pb_go">إنشاء المسودة</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
     $('#pb_go').onclick = function () {
       var b = this; b.disabled = true;
       api('positionsBuild', { vacancies: $('#pb_vac').checked }).then(function (r) {
-        $('#pb_msg').className = 'msg ok'; $('#pb_msg').innerHTML = 'المسودة: <b>' + r.list.length + '</b> منصب، منها <b>' + r.vacancies + '</b> شاغر، و<b>' + r.roots + '</b> في قمة الهيكل (بلا مرجع' + (r.roots > 3 ? ' — راجعها بعد الحفظ' : '') + ').';
+        $('#pb_msg').className = 'msg ok'; $('#pb_msg').innerHTML = 'المسودة: <b>' + r.list.length + '</b> منصب (دُمج ' + r.merged + ' تكراراً)، <b>' + r.vacancies + '</b> مقعد شاغر، و<b>' + r.roots + '</b> في قمة الهيكل.';
         b.disabled = false; b.textContent = 'حفظ المسودة'; b.onclick = function () { twoClick(b, 'تأكيد الحفظ', function () { D.list = r.list; closeModal(); st.edit = true; save('حُفظ الهيكل — راجعه وعدّله'); }); };
       }).catch(function (e) { b.disabled = false; $('#pb_msg').className = 'msg err'; $('#pb_msg').textContent = e.message; });
     };
   };
-  var fit = function () { var w = $('#pzw'), c = $('#pzc'); if (!c) return; c.style.transform = 'scale(1)'; var s = Math.min(1, (w.clientWidth - 20) / c.scrollWidth); st.zoom = Math.max(.3, Math.round(s * 100) / 100); c.style.transform = 'scale(' + st.zoom + ')'; saveUi(); };
   $('#pzw').addEventListener('click', function (e) {
-    var z = e.target.closest('[data-z]'); if (z) { var d = +z.dataset.z; if (!d) fit(); else { st.zoom = Math.min(1.6, Math.max(.3, Math.round((st.zoom + d * .1) * 10) / 10)); $('#pzc').style.transform = 'scale(' + st.zoom + ')'; saveUi(); } return; }
+    var z = e.target.closest('[data-z]'); if (z) { var d = +z.dataset.z; if (d === 0) { fit(); requestAnimationFrame(drawDotted); } else if (d === 100) setZoom(1); else setZoom((ui.zoom || +($('#pzc') || {}).dataset.s || 1) + d * .1); return; }
+    if (e.target.closest('[data-full]')) { var w = $('#pzw'); if (document.fullscreenElement) document.exitFullscreen(); else if (w.requestFullscreen) w.requestFullscreen().then(function () { setTimeout(function () { fit(); drawDotted(); }, 200); }); return; }
+    if (e.target.closest('[data-set]')) { settings(); return; }
+    if (e.target.closest('.pz-dlg')) return;
     var t = e.target.closest('[data-tg]'); if (t) { var p = P(t.dataset.tg); st.open[p.id] = !isOpen(p); draw(); return; }
     var pe = e.target.closest('[data-pe]'); if (pe) { editPos(pe.dataset.pe); return; }
     var pa = e.target.closest('[data-pa]'); if (pa) { editPos(null, pa.dataset.pa); return; }
     var c = e.target.closest('.pz-c'); if (c && D.canEdit && st.edit) { editPos(c.dataset.pid); return; }
-    if (c) { var x = P(c.dataset.pid); if (x && x.emp) location.hash = '#/emp/' + encodeURIComponent(x.emp); else if (x && x.jd) location.hash = '#/jd/' + encodeURIComponent(x.jd); }
+    if (c) { var x = P(c.dataset.pid); if (x && x.jd) location.hash = '#/jd/' + encodeURIComponent(x.jd); }
     var row = e.target.closest('[data-row]'); if (row && D.canEdit && st.edit) editPos(row.dataset.row);
   });
-  $('#pzk').onclick = function (e) { var b = e.target.closest('[data-st]'); if (!b) return; st.state = st.state === b.dataset.st ? '' : b.dataset.st; draw(); };
-  $('#pzview').onclick = function (e) { var b = e.target.closest('[data-v]'); if (!b) return; st.view = b.dataset.v; saveUi(); draw(); };
+  document.addEventListener('fullscreenchange', function () { if ($('#pzw')) setTimeout(function () { fit(true); drawDotted(); }, 150); });
+  $('#pzk').onclick = function (e) { var b = e.target.closest('[data-st]'); if (!b) return; var s = b.dataset.st === 'part' ? 'part' : b.dataset.st; if (b.querySelector('.l').textContent === 'المشغول') s = 'full'; if (b.querySelector('.l').textContent === 'الشاغر') s = 'vac'; if (b.querySelector('.l').textContent === 'مطلوب توظيفه') s = 'hire'; if (b.querySelector('.l').textContent === 'المناصب' || b.querySelector('.l').textContent === 'المقاعد المعتمدة') s = ''; st.state = st.state === s ? '' : s; draw(); };
+  $('#pzview').onclick = function (e) { var b = e.target.closest('[data-v]'); if (!b) return; ui.view = b.dataset.v; ui.zoom = 0; saveUi(); draw(); };
   $('#pzq').oninput = function () { st.q = this.value; draw(); };
   $('#pzd').onchange = function () { st.dept = this.value; draw(); };
-  $('#pzdep').value = String(st.depth); $('#pzdep').onchange = function () { st.depth = +this.value; st.open = {}; saveUi(); draw(); };
+  $('#pzdep').value = String(ui.depth); $('#pzdep').onchange = function () { ui.depth = +this.value; st.open = {}; ui.zoom = 0; saveUi(); draw(); };
   $('#pzedit').onclick = function () { st.edit = !st.edit; draw(); };
   $('#pzadd').onclick = function () { editPos(null, ''); };
-  $('#pzbuild').onclick = buildDraft;
+  $('#pzbuild').onclick = buildDraft; $('#pzmerge').onclick = mergeDup;
   $('#pzxl').onclick = function () {
-    index(); XL.save([{ name: 'هيكل المناصب', head: ['رمز المنصب', 'المنصب', 'Title', 'رمز الوصف', 'القسم', 'الحالة', 'الشاغل', 'الرقم الوظيفي', 'يرتبط بـ (رمز)', 'يرتبط بـ', 'الأولوية', 'شهر التوظيف', 'ملاحظة', 'عدد المناصب تحته'],
-      rows: D.list.map(function (p) { var pr = P(p.parent); return [p.id, p.ar, p.en, p.jd ? jcode(p.jd) : '', deptName(p.dept), POS_LABEL[posState(p)], p.occ ? p.occ.name : '', p.occ ? p.occ.empno : '', p.parent, pr ? (pr.ar || pr.en) : '', p.prio === 'urgent' ? 'عاجلة' : '', p.target || '', p.note || '', subtree(p.id).t]; }) }], 'L-O_Position_Chart_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+    index(); XL.save([{ name: 'هيكل المناصب', head: ['رمز المنصب', 'المنصب', 'Title', 'رمز الوصف', 'القسم', 'المقاعد المعتمدة', 'المشغول', 'الشاغر', 'مطلوب توظيف', 'الأولوية', 'شهر التوظيف', 'الشاغلون', 'يرتبط بـ', 'ارتباط وظيفي', 'ملاحظة'],
+      rows: D.list.map(function (p) { var pr = P(p.parent); return [p.id, p.ar, p.en, p.jd ? jcode(p.jd) : '', deptName(p.dept), p.count, p.emps.length, Math.max(0, p.count - p.emps.length), p.hire || 0, p.prio === 'urgent' ? 'عاجلة' : '', p.target || '', (p.occ || []).map(function (o) { return o.name + (o.empno ? ' (' + o.empno + ')' : ''); }).join('، '), pr ? pr.ar || pr.en : '', (p.dotted || []).map(function (d) { var x = P(d); return x ? x.ar || x.en : ''; }).join('، '), p.note || '']; }) }], 'L-O_Position_Structure_' + new Date().toISOString().slice(0, 10) + '.xlsx');
   };
-  $('#pzpr').onclick = function () { if (st.view === 'chart') fit(); document.body.classList.add('pz-print'); setTimeout(function () { window.print(); setTimeout(function () { document.body.classList.remove('pz-print'); }, 500); }, 100); };
-  var load = function (keep) {
-    return api('positionsGet', {}).then(function (r) { D = r; $('#pzedit').hidden = !r.canEdit; if (!r.canEdit) st.edit = false; draw(); if (!keep && st.view === 'chart' && ui.zoom === undefined) fit(); })
-      .catch(function (e) { $('#pzw').innerHTML = '<div class="empty" style="padding:24px">' + esc(e.message) + '</div>'; });
-  };
+  $('#pzpr').onclick = function () { var z = ui.zoom; document.body.classList.add('pz-print'); var c = $('#pzc'); if (c) { c.style.transform = 'none'; c.style.marginBottom = ''; c.style.zoom = Math.min(1, 1050 / c.scrollWidth); } setTimeout(function () { window.print(); setTimeout(function () { document.body.classList.remove('pz-print'); if (c) c.style.zoom = ''; ui.zoom = z; draw(); }, 400); }, 150); };
+  var load = function () { return api('positionsGet', {}).then(function (r) { D = r; D.list.forEach(function (p) { p.emps = p.emps || []; p.dotted = p.dotted || []; p.hire = +p.hire || 0; }); $('#pzedit').hidden = !r.canEdit; if (!r.canEdit) st.edit = false; draw(); }).catch(function (e) { $('#pzw').innerHTML = '<div class="empty" style="padding:24px;background:#fff">' + esc(e.message) + '</div>'; }); };
+  window.addEventListener('resize', function () { if ($('#pzc') && !ui.zoom) fit(true); });
   load();
 };
 

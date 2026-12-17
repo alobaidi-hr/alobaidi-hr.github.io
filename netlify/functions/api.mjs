@@ -1601,7 +1601,7 @@ const R = {
     const pf = { ...(ed.profiles[old[0]] || {}) }; pf.history = (pf.history || []).concat([{ d: now(), t: 'archive', reason, date, by: email }]); ed.profiles[old[0]] = pf;
     ed.archived[old[0]] = { e: old.slice(), dept: empDept(old), date, reason, note: String(note || '').slice(0, 600), at: now(), by: u.name, email, moved: reports.map((r) => r[0]), to: to ? to[0] : '' };
     if (BASE.emps.some((x) => x[0] === old[0])) ed.emps[old[0]] = null; else delete ed.emps[old[0]];
-    if (ed.positions && ed.positions.list) for (const o of ed.positions.list) if (o.emp === old[0]) { o.emp = ''; o.note = ('شغله ' + old[1] + ' حتى ' + date + '. ' + (o.note || '')).slice(0, 400); }
+    if (ed.positions && ed.positions.list) for (const o of ed.positions.list) { const had = (o.emps || []).includes(old[0]) || o.emp === old[0]; if (!had) continue; o.emps = (o.emps || (o.emp ? [o.emp] : [])).filter((x) => x !== old[0]); delete o.emp; o.count = Math.max(Number(o.count) || 0, o.emps.length + 1); o.note = ('ترك ' + old[1] + ' في ' + date + '. ' + (o.note || '')).slice(0, 400); }
     await setJSON('edits', ed);
     let account = '';
     if (deactivate && pf.email) { const us = await users(), k = lower(pf.email); if (us[k] && us[k].active !== false && us[k].role !== 'admin') { us[k].active = false; await setJSON('users', us); account = k; } }
@@ -1627,12 +1627,17 @@ const R = {
     delete ed.archived[String(id)]; await setJSON('edits', ed);
     await logVisit(email, u.name, 'emp-purge', id + ' ' + a.e[1] + ' — ' + reason.slice(0, 40)); return { purged: id };
   },
-  /* ---------- the position chart: positions (not people) — filled, vacant, or to be hired — in one tree ---------- */
+  /* ---------- the position chart: positions, not people. One card per position (duplicates merged) with its
+     approved seats, the people who hold it, and what is still to hire; solid lines report, dotted lines are functional. ---------- */
   async positionsGet({ token }) {
     await loadData(); const { u } = await auth(token);
     if (!(u.role === 'admin' || /^(gm|ceo|ops)$/.test(u.role))) err('forbidden', 'هيكل المناصب للموارد البشرية والإدارة العليا');
     const ed = await getJSON('edits', {}), P = ed.positions || { list: [], rev: 0 }, byId = new Map(SEED.emps.map((e) => [e[0], e]));
-    const list = (P.list || []).map((x) => { const e = x.emp && byId.get(x.emp), pf = e ? (SEED.profiles[e[0]] || {}) : {}; return { ...x, emp: e ? x.emp : '', occ: e ? { name: e[1], empno: pf.empno || '', title: pf.title || '', br: e[4] || e[3] || '' } : null }; });
+    const list = (P.list || []).map((x) => {
+      const ids = (Array.isArray(x.emps) ? x.emps : x.emp ? [x.emp] : []).filter((id) => byId.has(id));
+      const occ = ids.map((id) => { const e = byId.get(id), pf = SEED.profiles[id] || {}; return { id, name: e[1], empno: pf.empno || '', br: e[4] || e[3] || '' }; });
+      return { ...x, emps: ids, emp: undefined, count: Math.max(Number(x.count) || 0, ids.length, ids.length ? 0 : 1), hire: Number(x.hire) === Number(x.hire) && x.hire !== true ? Number(x.hire) || 0 : (x.hire ? 1 : 0), dotted: Array.isArray(x.dotted) ? x.dotted : [], occ };
+    });
     return { list, rev: P.rev || 0, at: P.at || '', by: P.by || '', canEdit: u.role === 'admin' };
   },
   async positionsSave({ token, list, rev }) {
@@ -1643,47 +1648,61 @@ const R = {
     const sv = (v, n) => String(v == null ? '' : v).trim().slice(0, n), ids = new Set(), occ = new Map(), empIds = new Set(SEED.emps.map((e) => e[0]));
     const out = list.map((x, i) => {
       const id = sv(x.id, 20); if (!/^P-\d{1,6}$/.test(id) || ids.has(id)) err('invalid', 'رمز منصب مكرر أو غير صالح: ' + id); ids.add(id);
-      const o = { id, ar: sv(x.ar, 120), en: sv(x.en, 120), jd: sv(x.jd, 20), dept: Number(x.dept) || 0, parent: sv(x.parent, 20), emp: sv(x.emp, 30), hire: !!x.hire, prio: x.prio === 'urgent' ? 'urgent' : '', target: /^\d{4}-\d\d$/.test(String(x.target || '')) ? x.target : '', note: sv(x.note, 400), order: Number(x.order) || i };
+      const emps = [...new Set((Array.isArray(x.emps) ? x.emps : x.emp ? [x.emp] : []).map((v) => sv(v, 30)).filter((v) => empIds.has(v)))].slice(0, 500);
+      for (const e of emps) { if (occ.has(e)) err('invalid', 'الموظف ' + e + ' مسند إلى منصبين'); occ.set(e, id); }
+      const count = Math.min(999, Math.max(emps.length, Math.round(Number(x.count) || 0), emps.length ? 0 : 1));
+      const o = { id, ar: sv(x.ar, 120), en: sv(x.en, 120), jd: sv(x.jd, 20), dept: Number(x.dept) || 0, parent: sv(x.parent, 20), dotted: [...new Set((Array.isArray(x.dotted) ? x.dotted : []).map((v) => sv(v, 20)))].slice(0, 6), emps, count,
+        hire: Math.max(0, Math.min(count - emps.length, Math.round(Number(x.hire) || 0))), prio: x.prio === 'urgent' ? 'urgent' : '', target: /^\d{4}-\d\d$/.test(String(x.target || '')) ? x.target : '', note: sv(x.note, 400), order: Number(x.order) || i };
       if (!o.ar && !o.en) err('invalid', 'كل منصب يحتاج مسمى');
       if (o.jd && !JOBS[o.jd]) o.jd = '';
-      if (o.emp) { if (!empIds.has(o.emp)) o.emp = ''; else if (occ.has(o.emp)) err('invalid', 'الموظف ' + o.emp + ' مسند إلى منصبين'); else occ.set(o.emp, id); }
-      if (o.emp) o.hire = false;
       return o;
     });
-    for (const o of out) if (o.parent && !ids.has(o.parent)) o.parent = '';
+    for (const o of out) { if (o.parent && !ids.has(o.parent)) o.parent = ''; o.dotted = o.dotted.filter((d) => ids.has(d) && d !== o.id && d !== o.parent); }
     const par = new Map(out.map((o) => [o.id, o.parent]));
     for (const o of out) { let x = o.parent, n = 0; while (x) { if (x === o.id || ++n > 2000) err('invalid', 'حلقة في التبعية عند ' + (o.ar || o.en)); x = par.get(x); } }
-    const before = cur.list || [], chg = { added: out.filter((o) => !before.some((b) => b.id === o.id)).length, removed: before.filter((b) => !ids.has(b.id)).length };
+    const before = cur.list || [], added = out.filter((o) => !before.some((b) => b.id === o.id)).length, removed = before.filter((b) => !ids.has(b.id)).length;
     ed.positions = { list: out, rev: (cur.rev || 0) + 1, at: now(), by: u.name };
     await setJSON('edits', ed);
-    await logVisit(email, u.name, 'pos-save', out.length + ' منصب' + (chg.added ? ' +' + chg.added : '') + (chg.removed ? ' -' + chg.removed : ''));
+    await logVisit(email, u.name, 'pos-save', out.length + ' منصب' + (added ? ' +' + added : '') + (removed ? ' -' + removed : ''));
     return { rev: ed.positions.rev, at: ed.positions.at };
   },
-  /* a first draft of the chart from today's data: every employee holds a position, under their manager
-     (direct manager, else the name in «يرتبط بـ», else the department head), plus vacant seats up to each JD's headcount. Nothing is saved here. */
+  /* a first draft from today's data: one position per job description (or title within a department), holding everyone
+     in it; its parent is the position most of its holders' managers hold. Approved seats from each JD's headcount. */
   async positionsBuild({ token, vacancies }) {
     await loadData(); await admin(token);
     const P = SEED.profiles || {}, key = (t) => foldTitle(String(t || '').split(/\s+[—–-]\s+|\s*\(/)[0]);
     const byName = new Map(); for (const e of SEED.emps) { const k = key(e[1]); if (k && !byName.has(k)) byName.set(k, e[0]); }
-    let n = 0; const pid = () => 'P-' + String(++n).padStart(4, '0'), posOf = new Map(), list = [];
-    for (const e of SEED.emps) { const j = JOBS[e[2]] || {}, pf = P[e[0]] || {}, id = pid(); posOf.set(e[0], id); list.push({ id, ar: pf.title && /[\u0600-\u06FF]/.test(pf.title) ? pf.title : (j.ar || pf.title || ''), en: j.en || (pf.title && !/[\u0600-\u06FF]/.test(pf.title) ? pf.title : ''), jd: e[2], dept: empDept(e), parent: '', emp: e[0], hire: false, prio: '', target: '', note: '' }); }
     const headOf = new Map(); for (const d of SEED.depts) { const h = byName.get(key(d.head)) || byName.get(key(d.head_ar)); if (h) headOf.set(d.no, h); }
-    const par = new Map();
-    const setPar = (child, mgrEmp) => { const c = posOf.get(child), m = posOf.get(mgrEmp); if (!m || m === c) return false; let x = m, k = 0; while (x && k++ < 3000) { if (x === c) return false; x = par.get(x); } par.set(c, m); return true; };
+    const mgrOf = (e) => { const pf = P[e[0]] || {}; if (pf.mgrId && pf.mgrId !== e[0] && SEED.emps.some((x) => x[0] === pf.mgrId)) return pf.mgrId; const r = byName.get(key(e[5])) || byName.get(key(e[6])); if (r && r !== e[0]) return r; const h = headOf.get(empDept(e)); return h && h !== e[0] ? h : ''; };
+    const gKey = (e) => e[2] && JOBS[e[2]] ? 'J:' + e[2] : 'T:' + empDept(e) + ':' + foldTitle((P[e[0]] || {}).title || e[2] || '');
+    const groups = new Map(), posOfEmp = new Map(); let n = 0;
     for (const e of SEED.emps) {
-      const pf = P[e[0]] || {};
-      if (pf.mgrId && setPar(e[0], pf.mgrId)) continue;
-      const r = byName.get(key(e[5])) || byName.get(key(e[6])); if (r && setPar(e[0], r)) continue;
-      const h = headOf.get(empDept(e)); if (h && h !== e[0] && setPar(e[0], h)) continue;
+      const k = gKey(e); let g = groups.get(k);
+      if (!g) { const j = JOBS[e[2]] || {}, pf = P[e[0]] || {}; g = { id: 'P-' + String(++n).padStart(4, '0'), ar: j.ar || pf.title || '', en: j.en || '', jd: JOBS[e[2]] ? e[2] : '', dept: empDept(e), parent: '', dotted: [], emps: [], count: 0, hire: 0, prio: '', target: '', note: '' }; groups.set(k, g); }
+      g.emps.push(e[0]); posOfEmp.set(e[0], g.id);
     }
-    for (const o of list) o.parent = par.get(o.id) || '';
+    const list = [...groups.values()], byPos = new Map(list.map((g) => [g.id, g])), par = new Map();
+    const cyc = (c, m) => { let x = m, k = 0; while (x && k++ < 3000) { if (x === c) return true; x = par.get(x); } return false; };
+    /* top of the tree first: positions whose holders have no manager, then by how senior the manager's position is */
+    for (const g of list) {
+      const votes = {}; for (const id of g.emps) { const m = mgrOf(SEED.emps.find((x) => x[0] === id)), mp = m && posOfEmp.get(m); if (mp && mp !== g.id) votes[mp] = (votes[mp] || 0) + 1; }
+      const order = Object.keys(votes).sort((a, b) => votes[b] - votes[a]), others = order.slice(1);
+      for (const c of order) { if (!cyc(g.id, c)) { par.set(g.id, c); break; } }
+      g.dotted = others.filter((d) => d !== par.get(g.id)).slice(0, 3);
+    }
+    for (const g of list) g.parent = par.get(g.id) || '';
     let vac = 0;
-    if (vacancies) for (const j of SEED.jobs) {
-      const want = parseInt(String(((j.b.ov || {}).Headcount || [])[0] || '').replace(/[^\d]/g, ''), 10); if (!want || want > 60) continue;
-      const have = list.filter((o) => o.jd === j.code), base = have[0];
-      for (let i = have.length; i < want; i++) { list.push({ id: pid(), ar: j.ar || '', en: j.en || '', jd: j.code, dept: j.dept, parent: base ? base.parent : (posOf.get(headOf.get(j.dept)) || ''), emp: '', hire: false, prio: '', target: '', note: 'من العدد المعتمد في الوصف الوظيفي' }); vac++; }
+    for (const g of list) {
+      g.count = g.emps.length;
+      if (vacancies && g.jd) { const want = parseInt(String(((JOBS[g.jd].b.ov || {}).Headcount || [])[0] || '').replace(/[^\d]/g, ''), 10); if (want && want <= 200 && want > g.count) { vac += want - g.count; g.count = want; g.note = 'العدد المعتمد من الوصف الوظيفي'; } }
     }
-    return { list, vacancies: vac, roots: list.filter((o) => !o.parent).length };
+    if (vacancies) for (const j of SEED.jobs) {
+      if (list.some((g) => g.jd === j.code)) continue;
+      const want = parseInt(String(((j.b.ov || {}).Headcount || [])[0] || '').replace(/[^\d]/g, ''), 10); if (!want || want > 200) continue;
+      const h = headOf.get(j.dept), hp = h && posOfEmp.get(h);
+      list.push({ id: 'P-' + String(++n).padStart(4, '0'), ar: j.ar || '', en: j.en || '', jd: j.code, dept: j.dept, parent: hp || '', dotted: [], emps: [], count: want, hire: 0, prio: '', target: '', note: 'وصف وظيفي بلا شاغل — العدد المعتمد' }); vac += want;
+    }
+    return { list, vacancies: vac, roots: list.filter((o) => !o.parent).length, merged: SEED.emps.length - groups.size };
   },
   async notifList({ token }) {
     const { email } = await auth(token), l = ((await getJSON('notif', {}))[lower(email)] || []).slice(0, 150);
