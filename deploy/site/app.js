@@ -141,6 +141,7 @@ function boot() {
   if (window.LO_API) { S.token = 'local'; api('branding').then(function (r) { applyBranding(r.settings); }).catch(function () {}).then(loadAll); return; }
   if (!API) { renderLogin('لم يُضبط رابط الخادم بعد. أضف رابط Apps Script في الملف config.js.'); return; }
   var sm = (location.hash || '').match(/^#\/self\/([A-Za-z0-9_-]{6,40})/); if (sm) return renderSelfPublic(sm[1]);
+  var pm = (location.hash || '').match(/^#\/pos-shared\/([A-Za-z0-9_-]{20,64})/); if (pm) return renderPosShared(pm[1]);
   var am = (location.hash || '').match(/^#\/ack\/([A-Za-z0-9_-]{6,40})/); if (am) return renderAckPublic(am[1]);
   api('branding').then(function (r) { applyBranding(r.settings); }).catch(function () {}).then(function () {
     if (S.token) loadAll(); else renderLogin();
@@ -2800,7 +2801,7 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.5.0';
+var APP_VERSION = '4.6.0';
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
 var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
@@ -4346,7 +4347,7 @@ ICON.sliders = 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 1
 if (!APPS.some(function (a) { return a.id === 'pos'; })) APPS.splice(2, 0, { id: 'pos', icon: 'sitemap', ar: 'هيكل المناصب', en: 'Position chart', c: ['#E15532', '#1D1B1F'], sm: 'المناصب المعتمدة: المشغول والشاغر والمطلوب توظيفه، بمخطط هرمي كامل', tabs: [['positions', 'sitemap', 'هيكل المناصب']] });
 APPS.forEach(function (a) { if (a.id === 'pos') { a.c = ['#E15532', '#1D1B1F']; a.sm = 'المناصب المعتمدة: المشغول والشاغر والمطلوب توظيفه، بمخطط هرمي كامل'; } });
 if (!routeOk._pos) { var _routeOk1 = routeOk; routeOk = function (r) { if (r === 'positions') return isAdmin() || /^(gm|ceo|ops)$/.test(role()); return _routeOk1(r); }; routeOk._pos = 1; }
-LIVE_ACT['pos-save'] = 'تعديل هيكل المناصب';
+LIVE_ACT['pos-save'] = 'تعديل هيكل المناصب'; LIVE_ACT['pos-share'] = 'رابط اطلاع على هيكل المناصب'; LIVE_ACT['pos-share-revoke'] = 'إلغاء رابط اطلاع';
 
 /* colours, as the ERP's chart: department on the card's top border, level on the title badge */
 var PZ_DEPT = ['#E15532', '#1D1B1F', '#C9821C', '#2F6F5E', '#8C3B2A', '#4A5568', '#B8651B', '#3E7CB1', '#7A4B8C', '#5C6B2F', '#A33B55', '#2B6777'];
@@ -4356,7 +4357,7 @@ function pzLevel(t) { t = String(t || '').toLowerCase(); if (/(مدير|manager|
 function pzState(p) { var n = (p.emps || []).length; return n >= p.count ? 'full' : n ? 'part' : 'vac'; }
 var PZ_ST = { full: 'مشغول بالكامل', part: 'شاغر جزئياً', vac: 'شاغر' };
 
-VIEWS.positions = function (v) {
+VIEWS.positions = function (v, shared) {
   var D = { list: [], rev: 0, canEdit: false }, ui = Object.assign({ view: 'chart', depth: 3, cw: 196, fs: 13, gx: 8, gy: 24, mode: 'std', names: 5, dotted: true, stack: true, zoom: 0 }, LS.get('pos-ui2', null) || {});
   var st = { q: '', dept: '', state: '', edit: false, open: {} };
   var saveUi = function () { LS.set('pos-ui2', ui); };
@@ -4364,7 +4365,7 @@ VIEWS.positions = function (v) {
   v.innerHTML = '<div class="pz-top"><div><h1>هيكل المناصب</h1><div class="muted" id="pzsub"></div></div>' +
     '<div class="actions" style="margin:0"><div class="seg" id="pzview"><button data-v="chart">المخطط</button><button data-v="cards">البطاقات</button><button data-v="table">الجدول</button></div>' +
     '<button class="btn sec sm" id="pzxl">' + ic('xls') + 'Excel</button><button class="btn sec sm" id="pzpr">' + ic('print') + 'طباعة / PDF</button>' +
-    '<button class="btn pri sm" id="pzedit" hidden>' + ic('edit') + 'وضع التعديل</button></div></div>' +
+    (shared ? '' : '<button class="btn sec sm" id="pzshare" hidden>' + ic('link') + 'رابط للاطلاع</button>') + '<button class="btn pri sm" id="pzedit" hidden>' + ic('edit') + 'وضع التعديل</button></div></div>' +
     '<div class="pz-kpis" id="pzk"></div>' +
     '<div class="pz-bar"><label class="f">بحث<input class="inp" id="pzq" type="search" placeholder="منصب، شاغل، رقم، رمز…"></label>' +
     '<label class="f">القسم<select class="inp" id="pzd"><option value="">كل الأقسام</option>' + S.data.depts.map(function (d) { return '<option value="' + d.no + '">' + esc(d.ar || d.en) + '</option>'; }).join('') + '</select></label>' +
@@ -4430,7 +4431,7 @@ VIEWS.positions = function (v) {
       '<span><span class="ln"></span>ارتباط مباشر</span><span><span class="ln d"></span>ارتباط وظيفي</span></div>' +
       '<footer class="os-foot"><div><small>طُبع / صُدّر بواسطة</small><strong>' + esc(S.user.name) + '</strong><small>' + esc(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })) + '</small></div>' +
       '<div class="os-ref"><small>الرقم المرجعي</small><strong>' + ref() + '</strong></div>' +
-      '<div><small>أُعدّ النظام بواسطة</small><strong>Aws Firas Al-Shalal</strong><small>HR Manager – Iraq · Laith Al-Obaidi Group</small></div>' +
+      '<div><small>أُعدّ النظام بواسطة · Developed by</small><strong>Aws Firas Al-Shalal · أوس فراس الشلال</strong><small>HR Manager – Iraq · Laith Al-Obaidi Group</small></div>' +
       '<div class="os-bar"><span>HR Portal | Position Management</span><span>CONFIDENTIAL – INTERNAL USE</span></div></footer></div>';
   };
   var applyVars = function (el) { el.style.setProperty('--cw', ui.cw + 'px'); el.style.setProperty('--fs', ui.fs + 'px'); el.style.setProperty('--gx', ui.gx + 'px'); el.style.setProperty('--gy', ui.gy + 'px'); };
@@ -4588,7 +4589,7 @@ VIEWS.positions = function (v) {
     var pe = e.target.closest('[data-pe]'); if (pe) { editPos(pe.dataset.pe); return; }
     var pa = e.target.closest('[data-pa]'); if (pa) { editPos(null, pa.dataset.pa); return; }
     var c = e.target.closest('.pz-c'); if (c && D.canEdit && st.edit) { editPos(c.dataset.pid); return; }
-    if (c) { var x = P(c.dataset.pid); if (x && x.jd) location.hash = '#/jd/' + encodeURIComponent(x.jd); }
+    if (c && !shared) { var x = P(c.dataset.pid); if (x && x.jd) location.hash = '#/jd/' + encodeURIComponent(x.jd); }
     var row = e.target.closest('[data-row]'); if (row && D.canEdit && st.edit) editPos(row.dataset.row);
   });
   document.addEventListener('fullscreenchange', function () { if ($('#pzw')) setTimeout(function () { fit(true); drawDotted(); }, 150); });
@@ -4600,15 +4601,50 @@ VIEWS.positions = function (v) {
   $('#pzedit').onclick = function () { st.edit = !st.edit; draw(); };
   $('#pzadd').onclick = function () { editPos(null, ''); };
   $('#pzbuild').onclick = buildDraft; $('#pzmerge').onclick = mergeDup;
+  if ($('#pzshare')) $('#pzshare').onclick = function () { shareLinks(); };
   $('#pzxl').onclick = function () {
     index(); XL.save([{ name: 'هيكل المناصب', head: ['رمز المنصب', 'المنصب', 'Title', 'رمز الوصف', 'القسم', 'المقاعد المعتمدة', 'المشغول', 'الشاغر', 'مطلوب توظيف', 'الأولوية', 'شهر التوظيف', 'الشاغلون', 'يرتبط بـ', 'ارتباط وظيفي', 'ملاحظة'],
       rows: D.list.map(function (p) { var pr = P(p.parent); return [p.id, p.ar, p.en, p.jd ? jcode(p.jd) : '', deptName(p.dept), p.count, p.emps.length, Math.max(0, p.count - p.emps.length), p.hire || 0, p.prio === 'urgent' ? 'عاجلة' : '', p.target || '', (p.occ || []).map(function (o) { return o.name + (o.empno ? ' (' + o.empno + ')' : ''); }).join('، '), pr ? pr.ar || pr.en : '', (p.dotted || []).map(function (d) { var x = P(d); return x ? x.ar || x.en : ''; }).join('، '), p.note || '']; }) }], 'L-O_Position_Structure_' + new Date().toISOString().slice(0, 10) + '.xlsx');
   };
   $('#pzpr').onclick = function () { var z = ui.zoom; document.body.classList.add('pz-print'); var c = $('#pzc'); if (c) { c.style.transform = 'none'; c.style.marginBottom = ''; c.style.zoom = Math.min(1, 1050 / c.scrollWidth); } setTimeout(function () { window.print(); setTimeout(function () { document.body.classList.remove('pz-print'); if (c) c.style.zoom = ''; ui.zoom = z; draw(); }, 400); }, 150); };
-  var load = function () { return api('positionsGet', {}).then(function (r) { D = r; D.list.forEach(function (p) { p.emps = p.emps || []; p.dotted = p.dotted || []; p.hire = +p.hire || 0; }); $('#pzedit').hidden = !r.canEdit; if (!r.canEdit) st.edit = false; draw(); }).catch(function (e) { $('#pzw').innerHTML = '<div class="empty" style="padding:24px;background:#fff">' + esc(e.message) + '</div>'; }); };
+  var shareLinks = function () {
+    var url = function (t) { return location.origin + location.pathname + '#/pos-shared/' + t; };
+    var ST = { active: ['ساري', 'r3'], expired: ['منتهٍ', 'rx'], revoked: ['ملغى', 'r0'] };
+    modal('<div class="mbox" style="width:min(720px,96vw)"><div class="card"><div class="hd"><h2>رابط للاطلاع على هيكل المناصب</h2><span class="en">View-only link</span></div><div class="bd stack">' +
+      '<p class="muted" style="margin:0">لمن ليس له حساب: يفتح المخطط بشكله الكامل (المناصب والشاغلون والأعداد) للاطلاع فقط، بلا أرقام وظيفية ولا رواتب ولا تعديل. يظهر الرابط مرة واحدة عند إنشائه، ويمكن إلغاؤه في أي وقت.</p>' +
+      '<div class="grid" style="grid-template-columns:2fr 1fr auto;align-items:end"><label class="f">لمن / ملاحظة<input class="inp" id="sh_note" maxlength="120" placeholder="مثلاً: الإدارة العليا"></label><label class="f">المدة (أيام)<input class="inp" type="number" id="sh_days" min="1" max="90" value="14"></label><button class="btn pri" id="sh_go">' + ic('link') + 'إنشاء رابط</button></div>' +
+      '<div id="sh_new"></div><div id="sh_list"><div class="spin"></div></div><div class="actions"><button class="btn sec" data-close>إغلاق</button></div></div></div></div>');
+    var list = function () { api('posShareList', {}).then(function (r) {
+      $('#sh_list').innerHTML = r.links.length ? '<div class="tw"><table class="t"><thead><tr><th>لمن</th><th>أنشأه</th><th>ينتهي</th><th>الفتح</th><th>الحالة</th><th></th></tr></thead><tbody>' + r.links.map(function (l) {
+        return '<tr><td>' + esc(l.note || '—') + '</td><td>' + esc(l.by) + '<div class="muted num" style="font-size:11px">' + esc(l.at.slice(0, 16)) + '</div></td><td class="num">' + esc(l.exp.slice(0, 10)) + '</td><td class="num">' + l.opens + (l.last ? '<div class="muted" style="font-size:11px">' + esc(l.last.slice(0, 16)) + '</div>' : '') + '</td><td><span class="pill ' + ST[l.state][1] + '">' + ST[l.state][0] + '</span></td><td>' + (l.state === 'active' ? '<button class="btn danger sm" data-rv="' + esc(l.id) + '">إلغاء</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">لا توجد روابط بعد</div>';
+    }).catch(function (e) { $('#sh_list').textContent = e.message; }); };
+    list();
+    $('#sh_list').onclick = function (e) { var b = e.target.closest('[data-rv]'); if (b) twoClick(b, 'تأكيد الإلغاء', function () { api('posShareRevoke', { id: b.dataset.rv }).then(function () { toast('أُلغي الرابط'); list(); }).catch(function (x) { toast(x.message); }); }); };
+    $('#sh_go').onclick = function () { var b = this; b.disabled = true;
+      api('posShareCreate', { days: +$('#sh_days').value, note: $('#sh_note').value }).then(function (r) { b.disabled = false; var u = url(r.token);
+        $('#sh_new').innerHTML = '<div class="note" style="flex-direction:column;gap:8px"><b>الرابط (يظهر الآن فقط — انسخه):</b><input class="inp num" id="sh_url" readonly dir="ltr" value="' + esc(u) + '"><div class="actions"><button class="btn pri sm" id="sh_copy">نسخ الرابط</button><a class="btn sec sm" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('هيكل المناصب — مجموعة الليث العبيدي (للاطلاع)\n' + u) + '">واتساب</a><a class="btn sec sm" href="mailto:?subject=' + encodeURIComponent('هيكل المناصب — مجموعة الليث العبيدي') + '&body=' + encodeURIComponent(u) + '">بريد</a><a class="btn ghost sm" target="_blank" rel="noopener" href="' + esc(u) + '">فتح</a></div></div>';
+        $('#sh_copy').onclick = function () { var i = $('#sh_url'); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).catch(function () { document.execCommand('copy'); }).then(function () { toast('نُسخ الرابط'); }); };
+        list();
+      }).catch(function (e) { b.disabled = false; toast(e.message); }); };
+  };
+  var load = function () { return (shared ? Promise.resolve(shared) : api('positionsGet', {})).then(function (r) { D = r; D.list.forEach(function (p) { p.emps = p.emps || []; p.dotted = p.dotted || []; p.hire = +p.hire || 0; }); $('#pzedit').hidden = !r.canEdit; if ($('#pzshare')) $('#pzshare').hidden = !r.canEdit; if (shared) { $('#pzxl').hidden = true; $('#pzsub').textContent = ''; } if (!r.canEdit) st.edit = false; draw(); if (shared) $('#pzsub').textContent = 'نسخة للاطلاع فقط' + (r.exp ? ' — صالحة حتى ' + String(r.exp).slice(0, 10) : ''); }).catch(function (e) { $('#pzw').innerHTML = '<div class="empty" style="padding:24px;background:#fff">' + esc(e.message) + '</div>'; }); };
   window.addEventListener('resize', function () { if ($('#pzc') && !ui.zoom) fit(true); });
   load();
 };
 
+/* the view-only page behind a share link: the same chart, sheet and credits, without an account */
+function renderPosShared(tok) {
+  $('#app').innerHTML = '<div class="loading"><div class="spin"></div><div>جارٍ تحميل هيكل المناصب…</div></div>';
+  api('posSharePublic', { share: tok }).then(function (r) {
+    applyBranding(r.settings); DEPT = {}; r.depts.forEach(function (d) { DEPT[d.no] = d; });
+    S.data = { depts: r.depts, jobs: [], emps: [], jobMap: {} }; S.user = { name: 'اطلاع عبر رابط' };
+    $('#app').innerHTML = '<header class="spub"><img src="' + esc(shieldSrc()) + '" alt=""><div><b>' + esc((S.brand || {}).company_ar || 'مجموعة الليث العبيدي') + '</b><span>هيكل المناصب — للاطلاع فقط · Position structure (view only)</span></div></header>' +
+      '<main class="view" id="pzpub" style="max-width:none;margin:0 auto"></main>' +
+      '<footer class="credit-line" style="padding:14px 16px 28px;border:0">نظام الأوصاف الوظيفية ومؤشرات الأداء — بناء وتطوير السيد <b>أوس فراس الشلال</b> · مدير دائرة الموارد البشرية · العراق — مجموعة الليث العبيدي</footer>';
+    VIEWS.positions($('#pzpub'), { list: r.list, rev: 0, at: r.at, by: '', exp: r.exp, canEdit: false });
+  }).catch(function (e) {
+    $('#app').innerHTML = '<header class="spub"><img src="' + esc(shieldSrc()) + '" alt=""><div><b>مجموعة الليث العبيدي</b><span>هيكل المناصب</span></div></header><main class="spub-main"><div class="card"><div class="bd" style="text-align:center;padding:40px 20px"><h2>' + esc(e.message || 'الرابط غير صالح') + '</h2><p class="muted">اطلب رابطاً جديداً من دائرة الموارد البشرية.</p></div></div></main><footer class="credit-line" style="border:0">بناء وتطوير السيد <b>أوس فراس الشلال</b> · مدير دائرة الموارد البشرية · العراق</footer>';
+  });
+}
 boot();
 })();

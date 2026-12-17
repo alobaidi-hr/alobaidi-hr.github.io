@@ -1704,6 +1704,45 @@ const R = {
     }
     return { list, vacancies: vac, roots: list.filter((o) => !o.parent).length, merged: SEED.emps.length - groups.size };
   },
+  /* ---------- view-only links to the position chart, for people without an account: the token is shown once and
+     only its sha256 is kept; 1–90 days; revoked or expired links answer exactly like an unknown one. ---------- */
+  async posShareList({ token }) {
+    await loadData(); await admin(token);
+    const ed = await getJSON('edits', {}), now0 = Date.now();
+    return { links: (ed.posShares || []).map((l) => ({ id: l.id, note: l.note, at: l.at, by: l.by, exp: l.exp, opens: l.opens || 0, last: l.last || '', state: l.revoked ? 'revoked' : Date.parse(l.exp) < now0 ? 'expired' : 'active' })) };
+  },
+  async posShareCreate({ token, days, note }) {
+    await loadData(); const { email, u } = await admin(token);
+    const d = Math.round(Number(days)); if (!(d >= 1 && d <= 90)) err('invalid', 'مدة الرابط من يوم إلى 90 يوماً');
+    const ed = await getJSON('edits', {}), tok = crypto.randomBytes(24).toString('base64url');
+    const l = { id: crypto.randomBytes(6).toString('hex'), hash: crypto.createHash('sha256').update(tok).digest('hex'), note: String(note || '').trim().slice(0, 120), at: now(), by: u.name, exp: new Date(Date.now() + d * 864e5).toISOString(), opens: 0 };
+    ed.posShares = [l, ...(ed.posShares || [])].slice(0, 100);
+    await setJSON('edits', ed);
+    await logVisit(email, u.name, 'pos-share', 'رابط اطلاع على هيكل المناصب لمدة ' + d + ' يوم' + (l.note ? ' — ' + l.note : ''));
+    return { id: l.id, token: tok, exp: l.exp };
+  },
+  async posShareRevoke({ token, id }) {
+    await loadData(); const { email, u } = await admin(token);
+    const ed = await getJSON('edits', {}), l = (ed.posShares || []).find((x) => x.id === id); if (!l) err('not_found', 'الرابط غير موجود');
+    l.revoked = now(); await setJSON('edits', ed);
+    await logVisit(email, u.name, 'pos-share-revoke', 'إلغاء رابط اطلاع على هيكل المناصب' + (l.note ? ' — ' + l.note : ''));
+    return { ok: true };
+  },
+  async posSharePublic({ share }) {
+    await loadData();
+    const tok = String(share || ''), hash = /^[A-Za-z0-9_-]{20,64}$/.test(tok) ? crypto.createHash('sha256').update(tok).digest('hex') : '';
+    const ed = await getJSON('edits', {}), l = hash && (ed.posShares || []).find((x) => x.hash === hash);
+    if (!l || l.revoked || Date.parse(l.exp) < Date.now()) err('not_found', 'الرابط غير صالح أو انتهت صلاحيته');
+    l.opens = (l.opens || 0) + 1; l.last = now(); await setJSON('edits', ed);
+    const byId = new Map(SEED.emps.map((e) => [e[0], e])), P = ed.positions || { list: [] }, used = new Set();
+    const list = (P.list || []).map((x) => {
+      const ids = (Array.isArray(x.emps) ? x.emps : x.emp ? [x.emp] : []).filter((id) => byId.has(id)); used.add(Number(x.dept) || 0);
+      return { id: x.id, ar: x.ar || '', en: x.en || '', jd: x.jd ? (erpCodeOf(x.jd) || x.jd) : '', dept: Number(x.dept) || 0, parent: x.parent || '', dotted: x.dotted || [], emps: ids.map((_, i) => 'h' + i),
+        count: Math.max(Number(x.count) || 0, ids.length, ids.length ? 0 : 1), hire: Number(x.hire) || 0, prio: x.prio || '', target: x.target || '', note: '', occ: ids.map((id) => ({ id: '', name: byId.get(id)[1], empno: '' })) };
+    });
+    const st = await settings();
+    return { list, at: P.at || '', exp: l.exp, depts: SEED.depts.filter((d) => used.has(d.no)).map((d) => ({ no: d.no, ar: d.ar, en: d.en })), settings: publicSettings(st) };
+  },
   async notifList({ token }) {
     const { email } = await auth(token), l = ((await getJSON('notif', {}))[lower(email)] || []).slice(0, 150);
     return { items: l, unread: l.filter((n) => !n.read).length, tasks: l.filter((n) => !n.read && n.k === 'task').length };
