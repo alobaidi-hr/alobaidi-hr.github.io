@@ -852,14 +852,16 @@ const R = {
     const t = await getJSON('trash', {}); t[id] = { ...r, deleted: ts, deletedBy: me.email, deletedReason: reason || '' }; delete all[id];
     await setJSON('trash', t); await setJSON('evals', all); await logVisit(me.email, me.u.name, 'eval-delete', id + (reason ? ' ' + reason.slice(0, 60) : '')); return {};
   },
-  async saveJob({ token, job, isNew }) {
+  async saveJob({ token, job, isNew, unlinked }) {
     await loadData(); const j = cleanJob(job || {}); const meJ = await editor(token, 'jd', [j.dept, JOBS[j.code] && JOBS[j.code].dept]);
     if (!/^[A-Z0-9][A-Z0-9-]{1,19}$/.test(j.code)) err('invalid', 'رمز الوظيفة غير صالح (أحرف إنجليزية وأرقام وشرطة، مثل LO-HR-05)');
     if (!SEED.depts.some((d) => d.no === j.dept)) err('invalid', 'اختر القسم');
     if (!j.ar && !j.en) err('invalid', 'اكتب المسمى الوظيفي');
     if (isNew && JOBS[j.code]) err('exists', 'يوجد وصف وظيفي بنفس الرمز');
     let newLink = null;
-    if (isNew && SEED.erpTitles) {
+    /* the system owner may add a description for a new position whose title is not in the ERP yet; it is linked later */
+    if (isNew && unlinked) { const a0 = await auth(token); if (a0.u.role !== 'admin') err('forbidden', 'إضافة وصف بلا مسمى في الـ ERP لمدير النظام فقط'); }
+    if (isNew && SEED.erpTitles && !unlinked) {
       /* the ERP is the only source of titles: a new description is written for a title that exists there and has none yet */
       const want = String((job || {}).erpCode || '').trim().toUpperCase(), t = SEED.erpTitles.titles.find((x) => x.code.toUpperCase() === want);
       if (!t) err('invalid', 'اختر المسمى من قائمة مسميات الـ ERP. المسمى الجديد يُنشأ في الـ ERP أولاً ثم يظهر هنا.');
@@ -873,88 +875,6 @@ const R = {
     await setJSON('edits', ed);
     await logVisit(meJ.email, meJ.u ? meJ.u.name : meJ.email, isNew ? 'jd-new' : 'jd-save', j.code + ' ' + (j.ar || j.en));
     return { job: j };
-  },
-  /* ---------- job-description drafts: a proposed revision waits for review and approval; the live description changes
-     only on approval, and the one it replaces is kept in the version history ---------- */
-  async jdDraftGet({ token, code }) {
-    await loadData(); await auth(token); const ed = await getJSON('edits', {}), all = ed.jdDrafts || {};
-    const drafts = Object.values(all).filter((d) => d && (d.code === code || d.base === code)).map((d) => ({ ...d, empName: d.forEmp ? ((SEED.emps.find((e) => e[0] === d.forEmp) || [])[1] || '') : '' }));
-    return { drafts, versions: ((ed.jdVersions || {})[code] || []).map((v) => ({ v: v.v, at: v.at, by: v.by, approvedBy: v.approvedBy, reason: v.reason, title: [v.job.ar, v.job.en] })) };
-  },
-  async jdVersionGet({ token, code, v }) {
-    await loadData(); await auth(token); const ed = await getJSON('edits', {});
-    const x = ((ed.jdVersions || {})[code] || []).find((y) => y.v === Number(v)); if (!x) err('not_found', 'الإصدار غير موجود');
-    return { version: x };
-  },
-  /* a draft either revises a description in place, or (forEmp) proposes a new description for one employee only: on
-     approval it is created and that employee alone moves to it; the old description stays as it is for everyone else */
-  async jdDraftSave({ token, code, job, note, base, forEmp }) {
-    await loadData(); code = String(code || '').trim().toUpperCase();
-    const isNewJd = !JOBS[code];
-    if (isNewJd) {
-      if (!/^[A-Z0-9][A-Z0-9-]{1,19}$/.test(code)) err('invalid', 'رمز الوظيفة غير صالح');
-      if (!JOBS[base]) err('invalid', 'حدد الوصف الحالي للموظف');
-      const e = SEED.emps.find((x) => x[0] === String(forEmp || '')); if (!e) err('invalid', 'حدد الموظف');
-      if (e[2] !== base) err('invalid', 'الموظف ليس على الوصف المحدد');
-    }
-    const j = cleanJob({ ...(job || {}), code }); const me = await editor(token, 'jd', [j.dept, isNewJd ? JOBS[base].dept : JOBS[code].dept]);
-    if (!SEED.depts.some((d) => d.no === j.dept)) err('invalid', 'اختر القسم');
-    if (!j.ar && !j.en) err('invalid', 'اكتب المسمى الوظيفي'); checkKpis(j.b.kpis);
-    const ed = await getJSON('edits', {}); ed.jdDrafts = ed.jdDrafts || {}; const cur = ed.jdDrafts[code];
-    if (cur && cur.status === 'review') err('locked', 'المسودة بانتظار الاعتماد. اطلب إعادتها للتعديل أولاً.');
-    const ts = now(), who = { name: me.u.name, email: me.email };
-    ed.jdDrafts[code] = { code, job: j, note: String(note || '').trim().slice(0, 600), status: 'draft', by: cur ? cur.by : who, at: cur ? cur.at : ts, updated: ts, editedBy: who,
-      base: isNewJd ? base : '', forEmp: isNewJd ? String(forEmp) : '', log: [...(cur ? cur.log || [] : []), { at: ts, by: who.name, a: cur ? 'edited' : 'created' }].slice(-40) };
-    await setJSON('edits', ed); await logVisit(me.email, me.u.name, 'jd-draft', code + ' ' + (j.ar || j.en));
-    return { draft: ed.jdDrafts[code] };
-  },
-  async jdDraftSubmit({ token, code }) {
-    await loadData(); const ed = await getJSON('edits', {}), d = (ed.jdDrafts || {})[code]; if (!d) err('not_found', 'لا توجد مسودة');
-    const me = await editor(token, 'jd', [d.job.dept, JOBS[code] && JOBS[code].dept]); if (d.status === 'review') err('locked', 'المسودة محالة للاعتماد بالفعل');
-    d.status = 'review'; d.submitted = now(); d.submittedBy = { name: me.u.name, email: me.email }; d.log.push({ at: d.submitted, by: me.u.name, a: 'submitted' });
-    await setJSON('edits', ed); await logVisit(me.email, me.u.name, 'jd-draft-submit', code + ' ' + (d.job.ar || d.job.en));
-    const to = [...(await roleEmails('gm')), ...(await roleEmails('admin'))].filter((e) => e !== lower(me.email) && e !== lower(d.by.email));
-    await pushNotes(to.map((e) => [e, { k: 'task', t: 'مسودة وصف وظيفي بانتظار الاعتماد: ' + (d.job.ar || d.job.en), by: me.u.name, link: '#/jd/' + encodeURIComponent(d.base || code) }]));
-    return { draft: d };
-  },
-  async jdDraftDecide({ token, code, decision, reason }) {
-    await loadData(); const a = await auth(token), role = a.u.role;
-    if (!(role === 'admin' || role === 'gm' || role === 'ceo')) err('forbidden', 'الاعتماد للمدير العام أو الرئيس التنفيذي أو مدير النظام');
-    const ed = await getJSON('edits', {}), d = (ed.jdDrafts || {})[code]; if (!d) err('not_found', 'لا توجد مسودة');
-    if (d.status !== 'review') err('invalid', 'المسودة لم تُحل للاعتماد بعد');
-    const mine = [d.by.email, d.editedBy && d.editedBy.email, d.submittedBy && d.submittedBy.email].map(lower);
-    if (mine.includes(lower(a.email))) err('forbidden', 'لا يعتمد المسودة من أعدّها أو عدّلها');
-    const ts = now(), why = String(reason || '').trim().slice(0, 600);
-    if (decision === 'return' || decision === 'reject') {
-      if (why.length < 5) err('invalid', 'اكتب سبب الإعادة');
-      d.status = 'draft'; d.log.push({ at: ts, by: a.u.name, a: 'returned', reason: why }); await setJSON('edits', ed);
-      await logVisit(a.email, a.u.name, 'jd-draft-return', code + ' ' + why.slice(0, 50));
-      await pushNotes([[d.by.email, { k: 'task', t: 'أُعيدت مسودة الوصف الوظيفي للتعديل: ' + (d.job.ar || d.job.en), by: a.u.name, link: '#/jd/' + encodeURIComponent(d.base || code) }]]);
-      return { draft: d };
-    }
-    if (decision !== 'approve') err('invalid', 'قرار غير معروف');
-    ed.jdVersions = ed.jdVersions || {}; const hist = ed.jdVersions[code] = ed.jdVersions[code] || [];
-    if (JOBS[code]) hist.push({ v: hist.length + 1, at: ts, by: d.by.name, approvedBy: a.u.name, reason: d.note || why, job: JSON.parse(JSON.stringify(JOBS[code])) });
-    ed.jobs = ed.jobs || {}; ed.jobs[code] = d.job;
-    if (d.forEmp) {
-      const e = SEED.emps.find((x) => x[0] === d.forEmp);
-      if (e && e[2] === d.base) {
-        ed.emps = ed.emps || {}; ed.profiles = ed.profiles || {}; const ne = [...e]; ne[2] = code; ed.emps[e[0]] = ne;
-        const pf = ed.profiles[e[0]] = { ...(ed.profiles[e[0]] || (SEED.profiles || {})[e[0]] || {}) };
-        pf.history = [...(pf.history || []), { d: ts, t: 'move', from: d.base, to: code, fd: JOBS[d.base] ? JOBS[d.base].dept : null, td: d.job.dept, by: a.email, why: 'اعتماد وصف وظيفي جديد' }].slice(-50);
-        if (d.job.dept !== (JOBS[d.base] || {}).dept) pf.dept = d.job.dept;
-      }
-    }
-    d.log.push({ at: ts, by: a.u.name, a: 'approved', reason: why }); delete ed.jdDrafts[code];
-    await setJSON('edits', ed); await logVisit(a.email, a.u.name, 'jd-draft-approve', code + ' ' + (d.job.ar || d.job.en));
-    await pushNotes([[d.by.email, { k: 'info', t: 'اعتُمد الوصف الوظيفي الجديد: ' + (d.job.ar || d.job.en) + ' — حدّث المسمى في الـ ERP', by: a.u.name, link: '#/jd/' + encodeURIComponent(d.base || code) }]]);
-    return { approved: true, version: hist.length };
-  },
-  async jdDraftDiscard({ token, code }) {
-    await loadData(); const ed = await getJSON('edits', {}), d = (ed.jdDrafts || {})[code]; if (!d) err('not_found', 'لا توجد مسودة');
-    const me = await editor(token, 'jd', [d.job.dept]); if (d.status === 'review' && me.u.role !== 'admin') err('locked', 'المسودة محالة للاعتماد');
-    delete ed.jdDrafts[code]; await setJSON('edits', ed); await logVisit(me.email, me.u.name, 'jd-draft-discard', code);
-    return {};
   },
   async deleteJob({ token, code }) {
     await admin(token); await loadData(); if (!JOBS[code]) err('not_found', 'الوصف الوظيفي غير موجود');

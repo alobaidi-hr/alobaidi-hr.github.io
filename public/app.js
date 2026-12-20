@@ -379,7 +379,7 @@ function quick(href, icon, t, d) { return '<a class="jdcard" href="' + href + '"
 VIEWS.jd = function (v, code) {
   if (code) return jdDetail(v, code);
   var st = S.jdq || (S.jdq = { mode: 'title', q: '', dept: '' });
-  v.innerHTML = head('الأوصاف الوظيفية', 'المرجع المعتمد للأوصاف الوظيفية ومؤشرات الأداء — ابحث بطريقة واحدة في كل مرة', '', canEdit('jd') ? '<button class="btn pri" id="njd">' + ic('plus') + 'إضافة وصف وظيفي</button>' : '') +
+  v.innerHTML = head('الأوصاف الوظيفية', 'المرجع المعتمد للأوصاف الوظيفية ومؤشرات الأداء — ابحث بطريقة واحدة في كل مرة', '', (isAdmin() ? '<button class="btn sec" id="ijd">' + ic('up') + 'إضافة وصف لمنصب جديد (JSON)</button>' : '') + (canEdit('jd') ? '<button class="btn pri" id="njd">' + ic('plus') + 'إضافة وصف وظيفي</button>' : '')) +
     '<div class="card"><div class="bd"><div class="tabs" role="tablist">' +
     [['title', 'بالمسمى الوظيفي'], ['code', 'برمز الوظيفة'], ['dept', 'بالقسم'], ['emp', 'باسم الموظف أو رقمه']].map(function (t) { return '<button class="tab" role="tab" data-m="' + t[0] + '" aria-selected="' + (st.mode === t[0]) + '">' + t[1] + '</button>'; }).join('') +
     '</div><div class="sbox" id="sbox"></div></div></div><div id="jdres" style="margin-top:6px"></div>';
@@ -415,7 +415,21 @@ VIEWS.jd = function (v, code) {
   $$('.tab', v).forEach(function (t) { t.onclick = function () { st.mode = t.dataset.m; st.q = ''; $$('.tab', v).forEach(function (x) { x.setAttribute('aria-selected', x === t); }); box(); list(); }; });
   box(); list();
   var nj = $('#njd'); if (nj) nj.onclick = function () { jdEditor(null); };
+  var ij = $('#ijd'); if (ij) ij.onclick = jdImportNew;
 };
+/* a description for a new position whose title is not in the ERP yet (owner only): pasted as JSON, saved as a live description */
+function jdImportNew() {
+  modal('<div class="mbox wide"><div class="card"><div class="hd"><h2>إضافة وصف وظيفي لمنصب جديد</h2></div><div class="bd stack">' +
+    '<div class="grid"><label class="f">رمز الوظيفة<input class="inp num" id="ij_code" dir="ltr" placeholder="LO-ASV-20"></label><label class="f">القسم<select class="inp" id="ij_dept">' + S.data.depts.map(function (d) { return '<option value="' + d.no + '">' + esc(d.ar) + '</option>'; }).join('') + '</select></label></div>' +
+    '<label class="f">محتوى الوصف (JSON)<textarea class="inp" id="ij_json" rows="10" dir="ltr" style="font:12px var(--f-num)"></textarea></label>' +
+    '<div class="msg" id="ij_msg"></div><div class="actions"><button class="btn pri" id="ij_go">إضافة الوصف</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
+  $('#ij_go').onclick = function () {
+    var job; try { job = JSON.parse($('#ij_json').value); } catch (x) { errBox('#ij_msg', { message: 'المحتوى ليس JSON صالحاً' }); return; }
+    job.code = $('#ij_code').value.trim().toUpperCase(); job.dept = +$('#ij_dept').value; var b = this; b.disabled = true;
+    api('saveJob', { job: job, isNew: true, unlinked: true }).then(function (r) { return reloadData().then(function () { closeModal(); toast('أُضيف الوصف الوظيفي'); location.hash = '#/jd/' + encodeURIComponent(r.job.code); }); })
+      .catch(function (er) { b.disabled = false; errBox('#ij_msg', er); });
+  };
+}
 function jdDetail(v, code) {
   var j = JOB[code];
   if (!j) { v.innerHTML = head('الوصف غير متاح') + '<div class="empty">هذا الوصف الوظيفي غير موجود أو خارج صلاحياتك. <a href="#/jd">العودة للأوصاف</a></div>'; return; }
@@ -440,90 +454,6 @@ function jdDetail(v, code) {
     '<div class="card"><div class="hd"><h2>الكفاءات السلوكية</h2><span class="en">Behavioural</span></div><div class="bd chips">' + (b.beh || []).map(function (x) { return '<span class="chip">' + esc(x[1] || x[0]) + '</span>'; }).join('') + '</div></div></div></div>';
   $('#pjd').onclick = function () { printPapers([jdPaper(j)]); };
   var ej = $('#ejd'); if (ej) ej.onclick = function () { jdEditor(code); };
-  jdDrafts(v, code);
-}
-/* drafts waiting on this description (a revision, or a new description proposed for one of its holders) and its versions */
-function jdDrafts(v, code) {
-  api('jdDraftGet', { code: code }).then(function (r) {
-    if (!r.drafts.length && !r.versions.length) return;
-    var lower = function (x) { return String(x || '').toLowerCase(); }, ST = { draft: ['مسودة', 'r0'], review: ['بانتظار الاعتماد', 'r2'] }, me = lower(S.user.email), role = S.user.role;
-    var box = document.createElement('div'); box.className = 'stack'; box.style.marginBottom = '14px';
-    box.innerHTML = r.drafts.map(function (d) {
-      var mine = [d.by.email, d.editedBy && d.editedBy.email, d.submittedBy && d.submittedBy.email].map(lower).indexOf(me) >= 0, canDecide = d.status === 'review' && !mine && /^(admin|gm|ceo)$/.test(role);
-      return '<div class="card" style="border:2px dashed var(--accent)"><div class="hd"><h2>' + (d.forEmp ? 'مسودة وصف وظيفي جديد للموظف ' + esc(d.empName) : 'مسودة تعديل لهذا الوصف') + '</h2><span class="pill ' + ST[d.status][1] + '">' + ST[d.status][0] + '</span></div><div class="bd stack">' +
-        '<div><b>' + esc(d.job.ar) + '</b> <span class="en">· ' + esc(d.job.en) + '</span> <span class="tag num">' + esc(d.code) + '</span></div>' +
-        (d.forEmp ? '<div class="muted" style="font-size:13px">يُطبّق على هذا الموظف فقط بعد الاعتماد: يُنشأ الوصف الجديد ويُنقل إليه، ويبقى الوصف الحالي كما هو لغيره، ويُحفظ الانتقال في سجل الموظف. لا يتغير الراتب ولا العقد من هنا.</div>' : '<div class="muted" style="font-size:13px">بعد الاعتماد يحل محل الوصف الحالي، ويُحفظ الحالي في سجل الإصدارات.</div>') +
-        (d.note ? '<div class="note">' + esc(d.note) + '</div>' : '') +
-        '<div class="muted" style="font-size:12px">أعدّها ' + esc(d.by.name) + ' · ' + esc(String(d.at).slice(0, 16)) + (d.log || []).filter(function (l) { return l.a === 'returned'; }).slice(-1).map(function (l) { return ' — أُعيدت: ' + esc(l.reason || ''); }).join('') + '</div>' +
-        '<div class="actions" style="margin:0"><button class="btn sec sm" data-dv="' + esc(d.code) + '">' + ic('eye') + 'عرض</button><button class="btn sec sm" data-dp="' + esc(d.code) + '">' + ic('print') + 'طباعة / PDF</button><button class="btn sec sm" data-dw="' + esc(d.code) + '">' + ic('word') + 'Word</button>' +
-        (d.status === 'draft' && canEdit('jd', d.job.dept) ? '<button class="btn pri sm" data-ds="' + esc(d.code) + '">إحالة للاعتماد</button><button class="btn ghost sm" data-dx="' + esc(d.code) + '">حذف المسودة</button>' : '') +
-        (canDecide ? '<button class="btn pri sm" data-da="' + esc(d.code) + '">اعتماد</button><button class="btn sec sm" data-dr="' + esc(d.code) + '">إعادة للتعديل</button>' : '') +
-        (d.status === 'review' && mine ? '<span class="muted" style="font-size:12px">يعتمدها المدير العام أو الرئيس التنفيذي (لا يعتمدها من أعدّها)</span>' : '') + '</div></div></div>';
-    }).join('') + (r.versions.length ? '<div class="card"><div class="hd"><h2>سجل الإصدارات</h2><span class="en">Version history</span></div><div class="tw" style="border:0"><table class="t"><thead><tr><th>#</th><th>المسمى</th><th>حتى</th><th>اعتمد البديل</th><th></th></tr></thead><tbody>' +
-      r.versions.slice().reverse().map(function (x) { return '<tr><td class="num">' + x.v + '</td><td>' + esc(x.title[0] || x.title[1]) + '</td><td class="num">' + esc(String(x.at).slice(0, 10)) + '</td><td>' + esc(x.approvedBy || '') + '</td><td><button class="btn sec sm" data-vv="' + x.v + '">' + ic('print') + 'عرض / طباعة</button></td></tr>'; }).join('') + '</tbody></table></div></div>' : '');
-    var first = v.querySelector('.stack') || v.lastElementChild; first.parentNode.insertBefore(box, first);
-    var D = {}; r.drafts.forEach(function (d) { D[d.code] = d; });
-    var paper = function (d) { return jdPaper(Object.assign({}, d.job)).replace('<div class="paper fit1">', '<div class="paper fit1" data-draft="1"><div style="background:#E15532;color:#fff;text-align:center;font:700 12.5px var(--f-body);padding:4px 10px;border-radius:6px;margin-bottom:8px">مسودة للمراجعة — غير معتمدة' + (d.forEmp ? ' · مقترحة للموظف ' + esc(d.empName) + ' (' + esc(d.forEmp) + ') — منصب جديد' : '') + '</div>'); };
-    box.onclick = function (e) {
-      var b = e.target.closest('button'); if (!b) return; var d = D[b.dataset.dv || b.dataset.dp || b.dataset.dw || b.dataset.ds || b.dataset.dx || b.dataset.da || b.dataset.dr];
-      if (b.dataset.vv) return api('jdVersionGet', { code: code, v: b.dataset.vv }).then(function (x) { printPapers([jdPaper(x.version.job)]); }).catch(function (er) { toast(er.message); });
-      if (!d) return;
-      if (b.dataset.dv) return modal('<div class="mbox wide"><div class="card"><div class="hd"><h2>المسودة</h2><button class="btn sec sm" data-close>إغلاق</button></div><div class="bd" style="background:#eee;overflow:auto"><div style="background:#fff;max-width:820px;margin:0 auto;padding:18px">' + paper(d) + '</div></div></div></div>');
-      if (b.dataset.dp) return printPapers([paper(d)]);
-      if (b.dataset.dw) return jdDOCX(d.job, d.forEmp ? [d.forEmp, d.empName] : null, true);
-      var go = function (act, extra, msg) { b.disabled = true; api(act, Object.assign({ code: d.code }, extra || {})).then(function () { return reloadData(); }).then(function () { toast(msg); route(); }).catch(function (er) { b.disabled = false; toast(er.message); }); };
-      if (b.dataset.ds) return twoClick(b, 'تأكيد الإحالة', function () { go('jdDraftSubmit', null, 'أُحيلت المسودة للاعتماد'); });
-      if (b.dataset.dx) return twoClick(b, 'تأكيد حذف المسودة', function () { go('jdDraftDiscard', null, 'حُذفت المسودة'); });
-      if (b.dataset.da) return twoClick(b, 'تأكيد الاعتماد', function () { go('jdDraftDecide', { decision: 'approve' }, 'اعتُمد الوصف الوظيفي'); });
-      if (b.dataset.dr) { var why = window.prompt('سبب الإعادة للتعديل'); if (why) go('jdDraftDecide', { decision: 'return', reason: why }, 'أُعيدت المسودة'); }
-    };
-  }).catch(function () {});
-}
-/* a job description as a Word file (A4, the same order as the printout) */
-/* a new description proposed for one employee only (a new position): saved as a draft for review and approval */
-function newJdDraftFor(empId) {
-  var e = EMP[empId], j0 = JOB[e[2]] || {};
-  modal('<div class="mbox wide"><div class="card"><div class="hd"><h2>وصف وظيفي جديد للموظف ' + esc(e[1]) + ' (مسودة)</h2></div><div class="bd stack">' +
-    '<p class="muted" style="margin:0">يُحفظ كمسودة بانتظار الاعتماد. بعد الاعتماد يُنشأ الوصف وينتقل إليه هذا الموظف وحده، ويبقى وصفه الحالي (' + esc(j0.ar || e[2]) + ') كما هو لغيره.</p>' +
-    '<div class="grid"><label class="f">رمز الوصف الجديد<input class="inp num" id="nj_code" dir="ltr" placeholder="LO-ASV-05"></label><label class="f">القسم<select class="inp" id="nj_dept">' + S.data.depts.map(function (d) { return '<option value="' + d.no + '"' + (d.no === j0.dept ? ' selected' : '') + '>' + esc(d.ar) + '</option>'; }).join('') + '</select></label></div>' +
-    '<label class="f">ملاحظة للمعتمد<input class="inp" id="nj_note" maxlength="600"></label>' +
-    '<label class="f">محتوى الوصف (JSON)<textarea class="inp" id="nj_json" rows="10" dir="ltr" style="font:12px var(--f-num)"></textarea></label>' +
-    '<div class="msg" id="nj_msg"></div><div class="actions"><button class="btn pri" id="nj_go">حفظ المسودة</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
-  $('#nj_go').onclick = function () {
-    var job; try { job = JSON.parse($('#nj_json').value); } catch (x) { errBox('#nj_msg', { message: 'المحتوى ليس JSON صالحاً' }); return; }
-    job.dept = +$('#nj_dept').value; var b = this; b.disabled = true;
-    api('jdDraftSave', { code: $('#nj_code').value.trim().toUpperCase(), base: e[2], forEmp: empId, job: job, note: $('#nj_note').value }).then(function () { closeModal(); toast('حُفظت المسودة'); location.hash = '#/jd/' + encodeURIComponent(e[2]); })
-      .catch(function (er) { b.disabled = false; errBox('#nj_msg', er); });
-  };
-}
-function jdDOCX(j, emp, draft) {
-  return loadScript(VENDOR + 'docx.min.js').then(function () {
-    var D = window.docx, F = 'Arial', NAVY = '231D2B', ORG = 'E15532', SOFT = 'F6F1EC', LINE = 'D9D2CC', b = j.b, ov = b.ov || {}, d = DEPT[j.dept] || {};
-    var run = function (x, o) { o = o || {}; return new D.TextRun({ text: String(x == null ? '' : x), font: F, size: o.size || 18, bold: !!o.b, color: o.c || '231D2B', rightToLeft: true }); };
-    var P = function (runs, o) { o = o || {}; return new D.Paragraph({ bidirectional: true, alignment: o.al || D.AlignmentType.START, spacing: { before: o.sb || 0, after: o.sa == null ? 40 : o.sa }, children: [].concat(runs) }); };
-    var bd = { style: D.BorderStyle.SINGLE, size: 4, color: LINE }, borders = { top: bd, bottom: bd, left: bd, right: bd };
-    var cell = function (x, o) { o = o || {}; return new D.TableCell({ children: [].concat(x).map(function (y) { return y instanceof D.Paragraph ? y : P(run(y, o), { al: o.al, sa: 0 }); }), shading: o.fill ? { fill: o.fill, type: D.ShadingType.CLEAR, color: 'auto' } : undefined, borders: borders, width: o.w ? { size: o.w, type: D.WidthType.PERCENTAGE } : undefined, margins: { top: 40, bottom: 40, left: 80, right: 80 } }); };
-    var table = function (rows, widths) { return new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, rows: rows.map(function (row) { return new D.TableRow({ cantSplit: true, children: row.map(function (c, i) { return cell(c.v, Object.assign({ w: widths && widths[i] }, c)); }) }); }) }); };
-    var band = function (ar, en) { return new D.Paragraph({ bidirectional: true, spacing: { before: 140, after: 60 }, shading: { fill: NAVY, type: D.ShadingType.CLEAR, color: 'auto' }, border: { right: { style: D.BorderStyle.SINGLE, size: 24, color: ORG, space: 4 } }, children: [run(' ' + ar + '   ', { b: true, c: 'FFFFFF', size: 20 }), run(en, { c: 'E8C9B0', size: 15 })] }); };
-    var items = function (l) { return l.map(function (x, i) { return P([run((i + 1) + '. ' + x[1]), run(x[0] ? '  — ' + x[0] : '', { c: '6B6670', size: 15 })]); }); };
-    var K = function (x) { return { v: x, b: true, fill: SOFT }; }, kv = function (ar, val) { return [K(ar), { v: val }]; };
-    var ovs = function (k) { var x = ov[k] || []; return [x[0], x[1]].filter(Boolean).join(' / '); };
-    var head = [kv('المسمى · Title', j.ar + ' · ' + j.en), kv('الرمز · Code', jcode(j.code) || j.code), kv('القسم · Department', (d.ar || '') + (d.en ? ' · ' + d.en : ''))];
-    if (emp) head.unshift(kv('الموظف · Employee', emp[1] + ' · ' + emp[0]));
-    [['Reports To', 'المرجع'], ['Grade', 'الدرجة'], ['Function', 'الوظيفة الرئيسية'], ['Scope', 'النطاق'], ['Branches', 'مواقع العمل'], ['Headcount', 'العدد']].forEach(function (k) { var t = ovs(k[0]); if (t) head.push(kv(k[1] + ' · ' + k[0], t)); });
-    var kp = [[K('#'), K('المؤشر · KPI'), K('الهدف'), K('القياس'), K('الدورية'), K('الوزن')]].concat(b.kpis.map(function (k, i) { return [{ v: String(i + 1) }, { v: [P(run(k.ar || k.en), { sa: 0 }), P(run(k.en, { c: '6B6670', size: 15 }), { sa: 0 })] }, { v: k.t_ar || k.t_en }, { v: k.m_ar || k.m_en }, { v: k.f_ar || k.f_en }, { v: k.w + '%', al: D.AlignmentType.CENTER }]; }));
-    var qual = Object.keys(b.qual || {}).filter(function (k) { return b.qual[k][0] || b.qual[k][1]; }).map(function (k) { return kv(({ Education: 'التعليم', Experience: 'الخبرة', Languages: 'اللغات' }[k] || k), [b.qual[k][1], b.qual[k][0]].filter(Boolean).join(' / ')); });
-    qual.push(kv('فنية · Technical', (b.tech || []).map(function (x) { return x[1] || x[0]; }).join(' · '))); qual.push(kv('سلوكية · Behavioural', (b.beh || []).map(function (x) { return x[1] || x[0]; }).join(' · ')));
-    var kids = [P([run('مجموعة الليث العبيدي — دائرة الموارد البشرية – العراق', { b: true, size: 20, c: ORG })], { al: D.AlignmentType.CENTER }), P([run('الوصف الوظيفي · JOB DESCRIPTION', { b: true, size: 28 })], { al: D.AlignmentType.CENTER, sa: 120 })];
-    if (draft) kids.push(P([run('مسودة للمراجعة — غير معتمدة · DRAFT FOR REVIEW', { b: true, c: ORG })], { al: D.AlignmentType.CENTER, sa: 120 }));
-    kids.push(table(head, [30, 70]), band('الغرض من الوظيفة', 'JOB PURPOSE'), P(run(b.purpose[1])), P(run(b.purpose[0], { c: '6B6670', size: 16 })), band('المهام والمسؤوليات', 'DUTIES & RESPONSIBILITIES'));
-    kids = kids.concat(items(b.duties)); kids.push(band('مؤشرات الأداء الرئيسية', 'KPIs'), table(kp, [5, 33, 18, 22, 12, 10]));
-    if ((b.auth || []).length) { kids.push(band('الصلاحيات الإدارية', 'AUTHORITIES')); kids = kids.concat(items(b.auth)); }
-    kids.push(band('المؤهلات والكفاءات', 'QUALIFICATIONS & COMPETENCIES'), table(qual, [25, 75]));
-    kids.push(P([run('أُعدّ النظام بواسطة أوس فراس الشلال — مدير دائرة الموارد البشرية – العراق', { size: 14, c: '6B6670' })], { al: D.AlignmentType.CENTER, sb: 200 }));
-    var doc = new D.Document({ sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 700, bottom: 700, left: 700, right: 700 } } }, children: kids }] });
-    return D.Packer.toBlob(doc).then(function (blob) { saveBlob(blob, (j.code || 'JD') + (draft ? '-DRAFT' : '') + '.docx'); toast('تم تنزيل ملف Word'); });
-  }).catch(function (e) { toast(e.message || 'تعذّر إنشاء ملف Word'); });
 }
 
 /* ----- KPI library */
@@ -1311,7 +1241,7 @@ function jdEditor(code) {
     var job = { code: $('#j_code').value.trim().toUpperCase(), dept: +$('#j_dept').value, ar: $('#j_ar').value.trim(), en: $('#j_en').value.trim(), b: {
       purpose: [$('#p_en').value.trim(), $('#p_ar').value.trim()], duties: pairs('duties'), tech: pairs('tech'), beh: pairs('beh'),
       kpis: $$('[data-kpi]', m).map(function (r) { var k = {}; $$('[data-f]', r).forEach(function (i) { k[i.dataset.f] = i.dataset.f === 'w' ? Number(i.value) || 0 : i.value.trim(); }); return k; }).filter(function (k) { return k.ar || k.en; }),
-      qual: {}, ov: { 'Reports To': [$('#o_rte').value.trim(), $('#o_rta').value.trim()], Grade: [$('#o_g').value.trim()], Branches: [$('#o_b').value.trim()], Headcount: [$('#o_h').value.trim()], 'Employment Type': [$('#o_t').value.trim()] } } };
+      qual: {}, auth: b.auth || [], ov: { 'Reports To': [$('#o_rte').value.trim(), $('#o_rta').value.trim()], Grade: [$('#o_g').value.trim()], Branches: [$('#o_b').value.trim()], Headcount: [$('#o_h').value.trim()], 'Employment Type': [$('#o_t').value.trim()], Function: o.Function || [], Scope: o.Scope || [] } } };
     $$('[data-q]', m).forEach(function (r) { job.b.qual[r.dataset.q] = [$('.en', r).value.trim(), $('.ar', r).value.trim()]; });
     if ($('#j_erp')) job.erpCode = $('#j_erp').value;
     var btn = this; btn.disabled = true;
@@ -1421,7 +1351,7 @@ function empCard(v, id) {
   var hist = (p.history || []).slice().reverse();
   var val = function (x) { return x ? esc(x) : '<span class="muted">—</span>'; };
   v.innerHTML = head(esc(e[1]), '<span class="num">' + esc(e[0]) + '</span> · ' + esc(j.ar), '<a href="#/emp">الموظفون</a> ‹ ' + esc(deptName(j.dept)),
-      '<a class="btn sec" href="#/jd/' + encodeURIComponent(e[2]) + '">' + ic('jd') + 'الوصف الوظيفي</a>' + (JOB[e[2]] && JOB[e[2]].b && JOB[e[2]].b.purpose ? '<button class="btn sec" id="cjd">' + ic('print') + 'طباعة الوصف ومؤشرات الأداء</button>' : '') + (ed ? '<button class="btn sec" id="ce">' + ic('set') + 'تعديل البيانات</button>' : '') + (isAdmin() ? '<button class="btn sec" id="cnj">' + ic('plus') + 'وصف وظيفي جديد له (مسودة)</button>' : '') + (myDepts().indexOf(j.dept) >= 0 ? '<button class="btn sec" id="csr">' + ic('selfi') + 'طلب تقييم ذاتي</button>' : '') + '<a class="btn pri" href="#/eval?emp=' + encodeURIComponent(id) + '">' + ic('eval') + 'تقييم الموظف</a>') +
+      '<a class="btn sec" href="#/jd/' + encodeURIComponent(e[2]) + '">' + ic('jd') + 'الوصف الوظيفي</a>' + (JOB[e[2]] && JOB[e[2]].b && JOB[e[2]].b.purpose ? '<button class="btn sec" id="cjd">' + ic('print') + 'طباعة الوصف ومؤشرات الأداء</button>' : '') + (ed ? '<button class="btn sec" id="ce">' + ic('set') + 'تعديل البيانات</button>' : '') + (myDepts().indexOf(j.dept) >= 0 ? '<button class="btn sec" id="csr">' + ic('selfi') + 'طلب تقييم ذاتي</button>' : '') + '<a class="btn pri" href="#/eval?emp=' + encodeURIComponent(id) + '">' + ic('eval') + 'تقييم الموظف</a>') +
     '<div class="stack"><div class="card"><div class="bd pcard"><div class="pph"><div class="pphoto"><img id="pimg" alt="صورة ' + esc(e[1]) + '" hidden><span class="pinit">' + esc(initials) + '</span></div>' +
     (ed ? '<label class="btn sec sm" style="width:100%;justify-content:center;margin-top:8px">' + ic('plus') + 'تغيير الصورة<input type="file" id="pf" accept="image/*" hidden></label>' + (p.ph ? '<button class="btn sec sm" id="prm" style="width:100%;margin-top:6px">إزالة الصورة</button>' : '') : '') + '</div>' +
     '<div class="ov">' + kv('الاسم · Name', '<b>' + esc(e[1]) + '</b>') + kv('الرقم الوظيفي · Employee No.', profileOf(e[0]).empno ? '<b class="num">' + esc(profileOf(e[0]).empno) + '</b>' : '<span class="muted">—</span>') + kv('رمز البوابة · Code', '<span class="num">' + esc(e[0]) + '</span>') + kv('المنصب · Position', esc(j.ar) + '<div class="en">' + esc(j.en) + ' · ' + esc(e[2]) + '</div>') +
@@ -1441,7 +1371,6 @@ function empCard(v, id) {
   var cjd = $('#cjd'); if (cjd) cjd.onclick = function () { api('logView', { kind: 'jd-print', ref: e[2] + ' ' + id }).catch(function () {}); printPapers([jdPaper(j, e)]); };
   if (!ed) return;
   $('#ce').onclick = function () { empEditor(id); };
-  if ($('#cnj')) $('#cnj').onclick = function () { newJdDraftFor(id); };
   $('#pf').onchange = function () {
     var f = this.files[0]; if (!f) return;
     resizeImage(f, 420, 'image/jpeg', .85).then(function (d) { return api('setPhoto', { id: id, photo: d }).then(function (r) { (S.data.profiles[id] = S.data.profiles[id] || {}).ph = r.ph; PHOTOS[id + ':' + r.ph] = d; toast('تم حفظ الصورة'); route(); }); }).catch(function (er) { toast(er.message); });
@@ -2860,7 +2789,6 @@ ICON.grid = 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z';
 ICON.search = 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3';
 ICON.data = 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6';
 ICON.xls = 'M6 3h9l5 5v13H6zM14 3v6h6M9 12l5 6M14 12l-5 6';
-if (!ICON.eye) ICON.eye = 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
 ICON.word = 'M6 3h9l5 5v13H6zM14 3v6h6M8.5 12l1.5 6 2-4.5 2 4.5 1.5-6';
 ICON.upl = 'M12 16V4M7 9l5-5 5 5M4 20h16';
 ICON.filter = 'M4 5h16l-6 8v6l-4-2v-4z';
@@ -2889,7 +2817,7 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.7.1';
+var APP_VERSION = '4.7.2';
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
 var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
