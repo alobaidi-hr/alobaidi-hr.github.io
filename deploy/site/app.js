@@ -2817,7 +2817,35 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.8.1';
+var APP_VERSION = '4.9.0';
+/* what changed in each release, newest first — the version badge opens it, for the system owner only */
+var RELEASES = [
+  ['4.9.0', '2026-12-20', ['سجل الإصدارات: شارة الإصدار في أسفل الشاشة تفتح ما تغيّر في كل إصدار، ولا يراها إلا مالك النظام']],
+  ['4.8.1', '2026-12-20', ['الأوصاف الموقّعة المرفوعة بلا نوع صارت تُحسب في الداش بورد (80 من 149 بدل 41)', 'الرفع الجديد بلا استمارة تقييم يُسجَّل «وصف وظيفي»', 'الداش بورد يقرأ العدد الحالي في كل مرة']],
+  ['4.8.0', '2026-12-20', ['التعديل يظهر في كل مكان: «المرجع المباشر» يُبنى من اسم المدير ومسماه الحاليين', 'هيكل المناصب يتبع الوصف الوظيفي (المسمى والقسم) وينقل الموظف مع تغيّر وصفه', 'المسترجع من الأرشيف يعود إلى منصبه']],
+  ['4.7.2', '2026-12-20', ['إضافة وصف وظيفي لمنصب جديد مباشرة لمالك النظام (JSON)', 'قسم «الصلاحيات الإدارية» وسطرا «الوظيفة الرئيسية» و«النطاق» في الوصف والطباعة', 'أُضيف وصف «مدير تطوير شبكة وكلاء خدمات ما بعد البيع – العراق» LO-ASV-20', 'أُلغي نظام المسودات والاعتماد للأوصاف']],
+  ['4.6.2', '2026-12-20', ['كل المطبوعات عادت صفحة A4 عمودية', 'هيكل المناصب على ورقة A4 واحدة عند الطباعة', 'المخطط يبدأ من اليمين وشجرة واحدة تحت بطاقة المجموعة، والفرق الكبيرة بأعمدة']],
+  ['4.6.1', '2026-12-17', ['الأوصاف بلا شاغل (مثل مدير المبيعات الوطني) مناصب شاغرة في بناء الهيكل']],
+  ['4.6.0', '2026-12-17', ['رابط للاطلاع على هيكل المناصب لمن ليس له حساب، بمدة وإلغاء وعدّاد فتح', 'اسم المطوّر يظهر في الرابط']],
+  ['4.5.0', '2026-12-17', ['هيكل المناصب بتصميم مخطط الـ ERP: المناصب المكررة تُدمج، الشاغلون وعددهم داخل البطاقة', 'ارتباط مباشر (متصل) ووظيفي (منقّط)', 'التحكم بالمقاسات والعرض وملء الشاشة']],
+  ['4.4.0', '2026-12-17', ['تطبيق «هيكل المناصب»: مشغول، شاغر، مطلوب توظيفه']],
+  ['4.3.0', '2026-12-16', ['أرشيف المستقيلين والمنفكّين مع الاسترجاع']],
+  ['4.2.0', '2026-12-16', ['إشعارات مثل الـ ERP: لكل شخص على الخادم، والمهام تصل لمن عليه الإجراء']],
+  ['4.1.0', '2026-12-16', ['الجرس وإشعارات كل الحركات', 'ترتيب التطبيقات وخيارات الإشعارات داخل الإعدادات']],
+  ['4.0.0', '2026-12-15', ['الداش بورد بهيكل الـ ERP وتغطية التوقيع حسب القسم']],
+  ['3.12.0', '2026-12-15', ['الشاشة الحية، فلترة وترتيب كل جدول، العروض المحفوظة، ترتيب الأيقونات']],
+  ['3.11.0', '2026-12-15', ['أيقونات التطبيقات بدل الشريط الجانبي', 'مركز البيانات: تنزيل Excel/Word/PDF ورفع Excel', 'البحث الشامل Ctrl+K']],
+  ['3.10.0', '2026-12-09', ['المسميات الوظيفية من الـ ERP']],
+  ['3.9.8', '2026-11-21', ['مطبوعات وPDF أنظف']],
+  ['3.9.6', '2026-11-18', ['تنزيل الوثائق الموقّعة ملف ZIP بمجلد لكل قسم']],
+  ['3.9.5', '2026-11-18', ['رسالة دعوة رسمية بالعنوان الجديد وزر واتساب']]
+];
+function showReleases() {
+  modal('<div class="mbox"><div class="card"><div class="hd"><h2>سجل الإصدارات</h2><span class="en">What\'s new · ' + esc(APP_VERSION) + '</span></div><div class="bd" style="max-height:70vh;overflow:auto">' +
+    RELEASES.map(function (r, i) { return '<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div style="display:flex;gap:10px;align-items:center"><span class="vpill">إصدار ' + esc(r[0]) + '</span>' + (i === 0 ? '<span class="pill r3">الحالي</span>' : '') + '<span class="muted num" style="margin-inline-start:auto;font-size:12px">' + esc(r[1]) + '</span></div><ul style="margin:8px 0 0;padding-inline-start:20px;line-height:1.8">' + r[2].map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>'; }).join('') +
+    '</div><div class="bd"><div class="actions" style="margin:0"><button class="btn sec" data-close>إغلاق</button></div></div></div></div>');
+}
+
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
 var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
@@ -2859,8 +2887,9 @@ function renderShell() {
     '<div class="appbar" id="appbar" hidden></div>' +
     '<div class="shell"><main class="view" id="view" tabindex="-1"></main></div><div id="modalRoot"></div>' +
     '<footer class="vfoot"><div>بناء وتطوير: السيد أوس فراس الشلال — مدير دائرة الموارد البشرية — العراق<br><span dir="ltr">Built &amp; developed by Mr. Aws Firas Al-Shalal — HR Manager, Iraq</span></div>' +
-    '<div class="vg"><span>' + esc(b.company_ar || 'شركة الليث العبيدي') + ' — نظام الأوصاف الوظيفية وتقييم الأداء</span><span class="vpill" title="Version ' + APP_VERSION + '">إصدار ' + APP_VERSION + '</span></div></footer>';
+    '<div class="vg"><span>' + esc(b.company_ar || 'شركة الليث العبيدي') + ' — نظام الأوصاف الوظيفية وتقييم الأداء</span>' + (S.user && S.user.owner ? '<button class="vpill" id="vrel" title="ما الجديد في كل إصدار" style="cursor:pointer;font:inherit;font-weight:700">إصدار ' + APP_VERSION + '</button>' : '') + '</div></footer>';
   $('#gapps').onclick = function () { location.hash = '#/home'; };
+  var vr = $('#vrel'); if (vr) vr.onclick = showReleases;
   $('#gsrch').onclick = function () { searchPalette(); };
   $('#uc').onclick = function (e) { e.stopPropagation(); $('#dd').hidden = !$('#dd').hidden; markSkin(); };
   document.addEventListener('click', function (e) {
