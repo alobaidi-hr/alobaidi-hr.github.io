@@ -427,11 +427,12 @@ function jdDetail(v, code) {
       (canEdit('jd', j.dept) ? '<button class="btn sec" id="ejd">' + ic('set') + 'تعديل الوصف والمؤشرات</button>' : '') + '<button class="btn sec" id="pjd">' + ic('print') + 'طباعة الوصف</button>' + (canEval ? '<a class="btn pri" href="#/eval?job=' + encodeURIComponent(code) + '">' + ic('eval') + 'تقييم شاغلي الوظيفة</a>' : '')) +
     '<div class="stack"><div class="card"><div class="bd ov">' +
     '<div class="kv"><span>رمز الوظيفة · Code</span><span>' + jcodeHtml(code) + '</span></div><div class="kv"><span>القسم · Department</span><span>' + esc(d.ar) + '<br><span class="en">' + esc(d.en) + '</span></span></div>' +
-    ovItem('Grade', 'الدرجة') + ovItem('Reports To', 'المرجع') + ovItem('Branches', 'مواقع العمل') + ovItem('Employment Type', 'نوع التوظيف') + ovItem('Headcount', 'العدد') + '</div></div>' +
+    ovItem('Grade', 'الدرجة') + ovItem('Reports To', 'المرجع') + ovItem('Function', 'الوظيفة الرئيسية') + ovItem('Scope', 'النطاق') + ovItem('Branches', 'مواقع العمل') + ovItem('Employment Type', 'نوع التوظيف') + ovItem('Headcount', 'العدد') + '</div></div>' +
     '<div class="card"><div class="hd"><h2>الغرض من الوظيفة</h2><span class="en">Job purpose</span></div><div class="bd"><p style="margin:0 0 6px">' + esc(b.purpose[1]) + '</p><p class="en" style="margin:0">' + esc(b.purpose[0]) + '</p></div></div>' +
     '<div class="card"><div class="hd"><h2>المهام والمسؤوليات</h2><span class="en">Duties &amp; responsibilities</span></div><div class="bd"><ol class="duties">' + b.duties.map(function (x) { return '<li><div>' + esc(x[1]) + '<div class="en">' + esc(x[0]) + '</div></div></li>'; }).join('') + '</ol></div></div>' +
     '<div class="card"><div class="hd"><h2>مؤشرات الأداء الرئيسية</h2><span class="en">KPIs — weights total 100%</span></div><div class="tw" style="border:0;border-radius:0 0 8px 8px"><table class="t minw"><thead><tr><th>#</th><th>المؤشر · KPI</th><th>الهدف · Target</th><th>طريقة القياس · Measurement</th><th>الدورية</th><th>الوزن</th></tr></thead><tbody>' +
     b.kpis.map(function (k, i) { return '<tr><td class="num">' + (i + 1) + '</td><td><b>' + esc(k.ar || k.en) + '</b><div class="en">' + esc(k.en) + '</div></td><td>' + esc(k.t_ar || k.t_en) + (k.t_ar ? '<div class="en">' + esc(k.t_en) + '</div>' : '') + '</td><td>' + esc(k.m_ar) + '<div class="en">' + esc(k.m_en) + '</div></td><td>' + esc(k.f_ar || k.f_en) + '</td><td class="num"><b>' + k.w + '%</b></td></tr>'; }).join('') + '</tbody></table></div></div>' +
+    ((b.auth || []).length ? '<div class="card"><div class="hd"><h2>الصلاحيات الإدارية</h2><span class="en">Authorities</span></div><div class="bd"><ol class="duties">' + b.auth.map(function (x) { return '<li><div>' + esc(x[1]) + '<div class="en">' + esc(x[0]) + '</div></div></li>'; }).join('') + '</ol></div></div>' : '') +
     '<div class="cols2"><div class="card"><div class="hd"><h2>المؤهلات</h2><span class="en">Qualifications</span></div><div class="bd ov">' +
     Object.keys(b.qual || {}).map(function (k) { var x = b.qual[k]; return '<div class="kv"><span>' + ({ Education: 'التعليم', Experience: 'الخبرة', Languages: 'اللغات', Certifications: 'الشهادات' }[k] || k) + ' · ' + k + '</span><span>' + esc(x[1]) + '<div class="en">' + esc(x[0]) + '</div></span></div>'; }).join('') + '</div></div>' +
     '<div class="card"><div class="hd"><h2>شاغلو الوظيفة</h2><span class="en">Current holders</span></div><div class="bd">' + (holders.length ? '<div class="chips">' + holders.map(function (e) { return '<a class="chip" href="#/emp/' + encodeURIComponent(e[0]) + '">' + esc(e[1]) + ' <span class="num muted">' + esc(e[0]) + '</span></a>'; }).join('') + '</div>' : '<div class="muted">' + (S.user.allJD && !isAdmin() ? 'خارج قسمك' : 'لا يوجد شاغل حالياً') + '</div>') + '</div></div></div>' +
@@ -439,6 +440,74 @@ function jdDetail(v, code) {
     '<div class="card"><div class="hd"><h2>الكفاءات السلوكية</h2><span class="en">Behavioural</span></div><div class="bd chips">' + (b.beh || []).map(function (x) { return '<span class="chip">' + esc(x[1] || x[0]) + '</span>'; }).join('') + '</div></div></div></div>';
   $('#pjd').onclick = function () { printPapers([jdPaper(j)]); };
   var ej = $('#ejd'); if (ej) ej.onclick = function () { jdEditor(code); };
+  jdDrafts(v, code);
+}
+/* drafts waiting on this description (a revision, or a new description proposed for one of its holders) and its versions */
+function jdDrafts(v, code) {
+  api('jdDraftGet', { code: code }).then(function (r) {
+    if (!r.drafts.length && !r.versions.length) return;
+    var lower = function (x) { return String(x || '').toLowerCase(); }, ST = { draft: ['مسودة', 'r0'], review: ['بانتظار الاعتماد', 'r2'] }, me = lower(S.user.email), role = S.user.role;
+    var box = document.createElement('div'); box.className = 'stack'; box.style.marginBottom = '14px';
+    box.innerHTML = r.drafts.map(function (d) {
+      var mine = [d.by.email, d.editedBy && d.editedBy.email, d.submittedBy && d.submittedBy.email].map(lower).indexOf(me) >= 0, canDecide = d.status === 'review' && !mine && /^(admin|gm|ceo)$/.test(role);
+      return '<div class="card" style="border:2px dashed var(--accent)"><div class="hd"><h2>' + (d.forEmp ? 'مسودة وصف وظيفي جديد للموظف ' + esc(d.empName) : 'مسودة تعديل لهذا الوصف') + '</h2><span class="pill ' + ST[d.status][1] + '">' + ST[d.status][0] + '</span></div><div class="bd stack">' +
+        '<div><b>' + esc(d.job.ar) + '</b> <span class="en">· ' + esc(d.job.en) + '</span> <span class="tag num">' + esc(d.code) + '</span></div>' +
+        (d.forEmp ? '<div class="muted" style="font-size:13px">يُطبّق على هذا الموظف فقط بعد الاعتماد: يُنشأ الوصف الجديد ويُنقل إليه، ويبقى الوصف الحالي كما هو لغيره، ويُحفظ الانتقال في سجل الموظف. لا يتغير الراتب ولا العقد من هنا.</div>' : '<div class="muted" style="font-size:13px">بعد الاعتماد يحل محل الوصف الحالي، ويُحفظ الحالي في سجل الإصدارات.</div>') +
+        (d.note ? '<div class="note">' + esc(d.note) + '</div>' : '') +
+        '<div class="muted" style="font-size:12px">أعدّها ' + esc(d.by.name) + ' · ' + esc(String(d.at).slice(0, 16)) + (d.log || []).filter(function (l) { return l.a === 'returned'; }).slice(-1).map(function (l) { return ' — أُعيدت: ' + esc(l.reason || ''); }).join('') + '</div>' +
+        '<div class="actions" style="margin:0"><button class="btn sec sm" data-dv="' + esc(d.code) + '">' + ic('eye') + 'عرض</button><button class="btn sec sm" data-dp="' + esc(d.code) + '">' + ic('print') + 'طباعة / PDF</button><button class="btn sec sm" data-dw="' + esc(d.code) + '">' + ic('word') + 'Word</button>' +
+        (d.status === 'draft' && canEdit('jd', d.job.dept) ? '<button class="btn pri sm" data-ds="' + esc(d.code) + '">إحالة للاعتماد</button><button class="btn ghost sm" data-dx="' + esc(d.code) + '">حذف المسودة</button>' : '') +
+        (canDecide ? '<button class="btn pri sm" data-da="' + esc(d.code) + '">اعتماد</button><button class="btn sec sm" data-dr="' + esc(d.code) + '">إعادة للتعديل</button>' : '') +
+        (d.status === 'review' && mine ? '<span class="muted" style="font-size:12px">يعتمدها المدير العام أو الرئيس التنفيذي (لا يعتمدها من أعدّها)</span>' : '') + '</div></div></div>';
+    }).join('') + (r.versions.length ? '<div class="card"><div class="hd"><h2>سجل الإصدارات</h2><span class="en">Version history</span></div><div class="tw" style="border:0"><table class="t"><thead><tr><th>#</th><th>المسمى</th><th>حتى</th><th>اعتمد البديل</th><th></th></tr></thead><tbody>' +
+      r.versions.slice().reverse().map(function (x) { return '<tr><td class="num">' + x.v + '</td><td>' + esc(x.title[0] || x.title[1]) + '</td><td class="num">' + esc(String(x.at).slice(0, 10)) + '</td><td>' + esc(x.approvedBy || '') + '</td><td><button class="btn sec sm" data-vv="' + x.v + '">' + ic('print') + 'عرض / طباعة</button></td></tr>'; }).join('') + '</tbody></table></div></div>' : '');
+    var first = v.querySelector('.stack') || v.lastElementChild; first.parentNode.insertBefore(box, first);
+    var D = {}; r.drafts.forEach(function (d) { D[d.code] = d; });
+    var paper = function (d) { return jdPaper(Object.assign({}, d.job)).replace('<div class="paper fit1">', '<div class="paper fit1" data-draft="1"><div style="background:#E15532;color:#fff;text-align:center;font:700 12.5px var(--f-body);padding:4px 10px;border-radius:6px;margin-bottom:8px">مسودة للمراجعة — غير معتمدة' + (d.forEmp ? ' · مقترحة للموظف ' + esc(d.empName) + ' (' + esc(d.forEmp) + ') — منصب جديد' : '') + '</div>'); };
+    box.onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return; var d = D[b.dataset.dv || b.dataset.dp || b.dataset.dw || b.dataset.ds || b.dataset.dx || b.dataset.da || b.dataset.dr];
+      if (b.dataset.vv) return api('jdVersionGet', { code: code, v: b.dataset.vv }).then(function (x) { printPapers([jdPaper(x.version.job)]); }).catch(function (er) { toast(er.message); });
+      if (!d) return;
+      if (b.dataset.dv) return modal('<div class="mbox wide"><div class="card"><div class="hd"><h2>المسودة</h2><button class="btn sec sm" data-close>إغلاق</button></div><div class="bd" style="background:#eee;overflow:auto"><div style="background:#fff;max-width:820px;margin:0 auto;padding:18px">' + paper(d) + '</div></div></div></div>');
+      if (b.dataset.dp) return printPapers([paper(d)]);
+      if (b.dataset.dw) return jdDOCX(d.job, d.forEmp ? [d.forEmp, d.empName] : null, true);
+      var go = function (act, extra, msg) { b.disabled = true; api(act, Object.assign({ code: d.code }, extra || {})).then(function () { return reloadData(); }).then(function () { toast(msg); route(); }).catch(function (er) { b.disabled = false; toast(er.message); }); };
+      if (b.dataset.ds) return twoClick(b, 'تأكيد الإحالة', function () { go('jdDraftSubmit', null, 'أُحيلت المسودة للاعتماد'); });
+      if (b.dataset.dx) return twoClick(b, 'تأكيد حذف المسودة', function () { go('jdDraftDiscard', null, 'حُذفت المسودة'); });
+      if (b.dataset.da) return twoClick(b, 'تأكيد الاعتماد', function () { go('jdDraftDecide', { decision: 'approve' }, 'اعتُمد الوصف الوظيفي'); });
+      if (b.dataset.dr) { var why = window.prompt('سبب الإعادة للتعديل'); if (why) go('jdDraftDecide', { decision: 'return', reason: why }, 'أُعيدت المسودة'); }
+    };
+  }).catch(function () {});
+}
+/* a job description as a Word file (A4, the same order as the printout) */
+function jdDOCX(j, emp, draft) {
+  return loadScript(VENDOR + 'docx.min.js').then(function () {
+    var D = window.docx, F = 'Arial', NAVY = '231D2B', ORG = 'E15532', SOFT = 'F6F1EC', LINE = 'D9D2CC', b = j.b, ov = b.ov || {}, d = DEPT[j.dept] || {};
+    var run = function (x, o) { o = o || {}; return new D.TextRun({ text: String(x == null ? '' : x), font: F, size: o.size || 18, bold: !!o.b, color: o.c || '231D2B', rightToLeft: true }); };
+    var P = function (runs, o) { o = o || {}; return new D.Paragraph({ bidirectional: true, alignment: o.al || D.AlignmentType.START, spacing: { before: o.sb || 0, after: o.sa == null ? 40 : o.sa }, children: [].concat(runs) }); };
+    var bd = { style: D.BorderStyle.SINGLE, size: 4, color: LINE }, borders = { top: bd, bottom: bd, left: bd, right: bd };
+    var cell = function (x, o) { o = o || {}; return new D.TableCell({ children: [].concat(x).map(function (y) { return y instanceof D.Paragraph ? y : P(run(y, o), { al: o.al, sa: 0 }); }), shading: o.fill ? { fill: o.fill, type: D.ShadingType.CLEAR, color: 'auto' } : undefined, borders: borders, width: o.w ? { size: o.w, type: D.WidthType.PERCENTAGE } : undefined, margins: { top: 40, bottom: 40, left: 80, right: 80 } }); };
+    var table = function (rows, widths) { return new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, rows: rows.map(function (row) { return new D.TableRow({ cantSplit: true, children: row.map(function (c, i) { return cell(c.v, Object.assign({ w: widths && widths[i] }, c)); }) }); }) }); };
+    var band = function (ar, en) { return new D.Paragraph({ bidirectional: true, spacing: { before: 140, after: 60 }, shading: { fill: NAVY, type: D.ShadingType.CLEAR, color: 'auto' }, border: { right: { style: D.BorderStyle.SINGLE, size: 24, color: ORG, space: 4 } }, children: [run(' ' + ar + '   ', { b: true, c: 'FFFFFF', size: 20 }), run(en, { c: 'E8C9B0', size: 15 })] }); };
+    var items = function (l) { return l.map(function (x, i) { return P([run((i + 1) + '. ' + x[1]), run(x[0] ? '  — ' + x[0] : '', { c: '6B6670', size: 15 })]); }); };
+    var K = function (x) { return { v: x, b: true, fill: SOFT }; }, kv = function (ar, val) { return [K(ar), { v: val }]; };
+    var ovs = function (k) { var x = ov[k] || []; return [x[0], x[1]].filter(Boolean).join(' / '); };
+    var head = [kv('المسمى · Title', j.ar + ' · ' + j.en), kv('الرمز · Code', jcode(j.code) || j.code), kv('القسم · Department', (d.ar || '') + (d.en ? ' · ' + d.en : ''))];
+    if (emp) head.unshift(kv('الموظف · Employee', emp[1] + ' · ' + emp[0]));
+    [['Reports To', 'المرجع'], ['Grade', 'الدرجة'], ['Function', 'الوظيفة الرئيسية'], ['Scope', 'النطاق'], ['Branches', 'مواقع العمل'], ['Headcount', 'العدد']].forEach(function (k) { var t = ovs(k[0]); if (t) head.push(kv(k[1] + ' · ' + k[0], t)); });
+    var kp = [[K('#'), K('المؤشر · KPI'), K('الهدف'), K('القياس'), K('الدورية'), K('الوزن')]].concat(b.kpis.map(function (k, i) { return [{ v: String(i + 1) }, { v: [P(run(k.ar || k.en), { sa: 0 }), P(run(k.en, { c: '6B6670', size: 15 }), { sa: 0 })] }, { v: k.t_ar || k.t_en }, { v: k.m_ar || k.m_en }, { v: k.f_ar || k.f_en }, { v: k.w + '%', al: D.AlignmentType.CENTER }]; }));
+    var qual = Object.keys(b.qual || {}).filter(function (k) { return b.qual[k][0] || b.qual[k][1]; }).map(function (k) { return kv(({ Education: 'التعليم', Experience: 'الخبرة', Languages: 'اللغات' }[k] || k), [b.qual[k][1], b.qual[k][0]].filter(Boolean).join(' / ')); });
+    qual.push(kv('فنية · Technical', (b.tech || []).map(function (x) { return x[1] || x[0]; }).join(' · '))); qual.push(kv('سلوكية · Behavioural', (b.beh || []).map(function (x) { return x[1] || x[0]; }).join(' · ')));
+    var kids = [P([run('مجموعة الليث العبيدي — دائرة الموارد البشرية – العراق', { b: true, size: 20, c: ORG })], { al: D.AlignmentType.CENTER }), P([run('الوصف الوظيفي · JOB DESCRIPTION', { b: true, size: 28 })], { al: D.AlignmentType.CENTER, sa: 120 })];
+    if (draft) kids.push(P([run('مسودة للمراجعة — غير معتمدة · DRAFT FOR REVIEW', { b: true, c: ORG })], { al: D.AlignmentType.CENTER, sa: 120 }));
+    kids.push(table(head, [30, 70]), band('الغرض من الوظيفة', 'JOB PURPOSE'), P(run(b.purpose[1])), P(run(b.purpose[0], { c: '6B6670', size: 16 })), band('المهام والمسؤوليات', 'DUTIES & RESPONSIBILITIES'));
+    kids = kids.concat(items(b.duties)); kids.push(band('مؤشرات الأداء الرئيسية', 'KPIs'), table(kp, [5, 33, 18, 22, 12, 10]));
+    if ((b.auth || []).length) { kids.push(band('الصلاحيات الإدارية', 'AUTHORITIES')); kids = kids.concat(items(b.auth)); }
+    kids.push(band('المؤهلات والكفاءات', 'QUALIFICATIONS & COMPETENCIES'), table(qual, [25, 75]));
+    kids.push(P([run('أُعدّ النظام بواسطة أوس فراس الشلال — مدير دائرة الموارد البشرية – العراق', { size: 14, c: '6B6670' })], { al: D.AlignmentType.CENTER, sb: 200 }));
+    var doc = new D.Document({ sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 700, bottom: 700, left: 700, right: 700 } } }, children: kids }] });
+    return D.Packer.toBlob(doc).then(function (blob) { saveBlob(blob, (j.code || 'JD') + (draft ? '-DRAFT' : '') + '.docx'); toast('تم تنزيل ملف Word'); });
+  }).catch(function (e) { toast(e.message || 'تعذّر إنشاء ملف Word'); });
 }
 
 /* ----- KPI library */
@@ -1888,6 +1957,7 @@ function jdPaper(j, emp) {
     '<div class="band"><span>الغرض من الوظيفة</span><span class="en">JOB PURPOSE</span></div><p style="margin:4px 0">' + esc(b.purpose[1]) + '</p><p class="en" style="margin:0">' + esc(b.purpose[0]) + '</p>' +
     '<div class="band"><span>المهام والمسؤوليات</span><span class="en">DUTIES</span></div><ol>' + b.duties.map(function (x) { return '<li>' + esc(x[1]) + ' <span class="en">— ' + esc(x[0]) + '</span></li>'; }).join('') + '</ol>' +
     '<div class="band"><span>مؤشرات الأداء الرئيسية</span><span class="en">KPIs</span></div><table><tr><th>#</th><th>المؤشر</th><th>الهدف</th><th>القياس</th><th>الدورية</th><th class="c">الوزن</th></tr>' + b.kpis.map(function (k, i) { return '<tr><td class="c num">' + (i + 1) + '</td><td>' + esc(k.ar || k.en) + '<br><span class="en">' + esc(k.en) + '</span></td><td>' + esc(k.t_ar || k.t_en) + '</td><td>' + esc(k.m_ar || k.m_en) + '</td><td>' + esc(k.f_ar || k.f_en) + '</td><td class="c num">' + k.w + '%</td></tr>'; }).join('') + '</table>' +
+    ((b.auth || []).length ? '<div class="band"><span>الصلاحيات الإدارية</span><span class="en">AUTHORITIES</span></div><ol>' + b.auth.map(function (x) { return '<li>' + esc(x[1]) + ' <span class="en">— ' + esc(x[0]) + '</span></li>'; }).join('') + '</ol>' : '') +
     '<div class="band"><span>المؤهلات والكفاءات</span><span class="en">QUALIFICATIONS &amp; COMPETENCIES</span></div><table>' + Object.keys(b.qual || {}).map(function (k) { return '<tr><td class="k">' + k + '</td><td>' + esc(b.qual[k][1]) + ' <span class="en">/ ' + esc(b.qual[k][0]) + '</span></td></tr>'; }).join('') +
     '<tr><td class="k">فنية <span class="en">Technical</span></td><td>' + (b.tech || []).map(function (x) { return esc(x[1] || x[0]); }).join(' · ') + '</td></tr><tr><td class="k">سلوكية <span class="en">Behavioural</span></td><td>' + (b.beh || []).map(function (x) { return esc(x[1] || x[0]); }).join(' · ') + '</td></tr></table>' +
     (function () { /* the job description is signed by the job holder only */ var l = [['شاغل الوظيفة (اطّلعت ووافقت)', 'Job holder — read and agreed', emp ? emp[1] : '', emp ? emp[0] : '']];
@@ -2773,6 +2843,7 @@ ICON.grid = 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z';
 ICON.search = 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3';
 ICON.data = 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6';
 ICON.xls = 'M6 3h9l5 5v13H6zM14 3v6h6M9 12l5 6M14 12l-5 6';
+if (!ICON.eye) ICON.eye = 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
 ICON.word = 'M6 3h9l5 5v13H6zM14 3v6h6M8.5 12l1.5 6 2-4.5 2 4.5 1.5-6';
 ICON.upl = 'M12 16V4M7 9l5-5 5 5M4 20h16';
 ICON.filter = 'M4 5h16l-6 8v6l-4-2v-4z';
@@ -2801,7 +2872,7 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.6.2';
+var APP_VERSION = '4.7.0';
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
 var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
