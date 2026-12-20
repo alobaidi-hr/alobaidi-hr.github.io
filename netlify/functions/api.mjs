@@ -364,7 +364,8 @@ async function stageNotes(r, by) {
 /* ---------- signed paper forms: who may upload and see ---------- */
 async function signedUser(token) { const a = await auth(token); if (roleOf(a.u) === 'auditor') err('forbidden', 'المدقق يطّلع على السجلات المعتمدة فقط'); return a; }
 function deptScope(email, u) { const dl = publicUser(email, u).depts; return (d) => dl === 'ALL' || dl.includes(Number(d)); }
-const sgState = (x) => (x.st ? x : { ...x, st: 'approved' });
+/* papers uploaded before 4.8.1 without a type and without an evaluation were signed job descriptions filed as «other» */
+const sgState = (x) => { const y = x.st ? x : { ...x, st: 'approved' }; return y.kind === 'other' && !y.evalId ? { ...y, kind: 'jd' } : y; };
 function sgDept(x) { const e = x.empId ? SEED.emps.find((y) => y[0] === x.empId) : null; return e ? empDept(e) : Number(x.dept) || 0; }
 function sgCanSee(email, u, it) { return u.role === 'admin' || it.email === email || (it.empId && deptScope(email, u)(sgDept(it))); }
 async function linkPaper(all, ev, item, u, email, noSave) {
@@ -1193,7 +1194,8 @@ const R = {
     const all = await evals(), e = file.empId ? SEED.emps.find((x) => x[0] === String(file.empId)) : null; if (file.empId && !e) err('invalid', 'الموظف غير موجود');
     if (!adm && !e) err('invalid', 'حدّد الموظف صاحب الملف');
     if (!adm && !inD(empDept(e))) err('forbidden', 'هذا الموظف ليس ضمن أقسامك');
-    const kind = file.kind === 'jd' ? 'jd' : file.evalId ? 'eval' : 'other';
+    /* a signed paper with no evaluation attached is a signed job description unless the uploader says otherwise */
+    const kind = file.kind === 'other' ? 'other' : file.kind === 'jd' || !file.evalId ? 'jd' : 'eval';
     const ev = kind !== 'jd' && file.evalId ? all[String(file.evalId)] : null; if (kind !== 'jd' && file.evalId && !ev) err('invalid', 'الاستمارة غير موجودة');
     if (ev && e && ev.emp.id !== e[0]) err('invalid', 'الاستمارة لا تخص هذا الموظف');
     const emp = e || (ev ? SEED.emps.find((x) => x[0] === ev.emp.id) : null);

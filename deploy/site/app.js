@@ -2817,7 +2817,7 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.8.0';
+var APP_VERSION = '4.8.1';
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
 var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
@@ -3883,7 +3883,7 @@ function loadSigned(force) {
   return api('signedList').then(function (r) { SIGNED = r.items || []; return SIGNED; });
 }
 function covOf(items, kind) {
-  var m = {}; items.forEach(function (x) { if (!x.empId || (kind && x.kind !== kind)) return; var c = m[x.empId] = m[x.empId] || { ok: 0, pd: 0, rj: 0, docs: [] }; if (x.st === 'approved') c.ok++; else if (x.st === 'pending') c.pd++; else c.rj++; c.docs.push(x); });
+  var m = {}; items.forEach(function (x) { if (!x.empId || (kind && (kind === 'jd' ? x.kind === 'eval' : x.kind !== kind))) return; var c = m[x.empId] = m[x.empId] || { ok: 0, pd: 0, rj: 0, docs: [] }; if (x.st === 'approved') c.ok++; else if (x.st === 'pending') c.pd++; else c.rj++; c.docs.push(x); });
   return m;
 }
 function covState(c) { return !c ? 'none' : c.ok ? 'ok' : c.pd ? 'pd' : 'none'; }
@@ -3955,7 +3955,7 @@ function bindCoverage(box, id) {
       { name: 'الموظفون', head: ['الموظف', 'الرقم الوظيفي', 'رمز البوابة', 'القسم في الـ ERP', 'الحالة', 'عدد الوثائق'], rows: S.data.emps.map(function (e) { var c = cov[e[0]], s = covState(c), n = (rows.filter(function (r) { return r.emps.indexOf(e) >= 0; })[0] || {}).name || ''; return [e[1], profileOf(e[0]).empno || '', e[0], n, s === 'ok' ? 'وقّع' : s === 'pd' ? 'بانتظار المراجعة' : 'لم يوقّع', c ? c.docs.length : 0]; }) }],
       'L-O_Signing_Coverage_' + new Date().toISOString().slice(0, 10) + '.xlsx');
   };
-  Promise.all([loadOrg(), loadSigned()]).then(function (r) { items = r[1]; draw(); }).catch(function (e) { $('#' + id + 't', box).innerHTML = '<div class="empty">' + esc(e.message || 'تعذّر التحميل') + '</div>'; });
+  Promise.all([loadOrg(), loadSigned(true)]).then(function (r) { items = r[1]; draw(); }).catch(function (e) { $('#' + id + 't', box).innerHTML = '<div class="empty">' + esc(e.message || 'تعذّر التحميل') + '</div>'; });
 }
 function openSigned(id) {
   return api('signedGet', { id: id }).then(function (r) {
@@ -3978,7 +3978,7 @@ var DASH = {
         '<a class="dsc" href="#/signed" id="dsumsig"><span class="di" style="--c1:#7A5BC2;--c2:#4E3787">' + ic('up') + '</span><span><span class="dv">…</span><div class="dk">وقّعوا الوصف الوظيفي</div></span></a>' +
         (isAdmin() ? card('#/inbox', 'inbox', ['#3B4A63', '#222C3D'], S.unread || 0, 'تقييم غير مقروء') : card('#/box', 'inbox', ['#3B4A63', '#222C3D'], S.boxUnread || 0, 'جديد في الوارد'));
       $('#dsum').innerHTML = html;
-      loadSigned().then(function (items) { var cov = covOf(items, 'jd'), ok = emps.filter(function (e) { return covState(cov[e[0]]) === 'ok'; }).length, el = $('#dsumsig .dv'); if (el) el.innerHTML = ok + ' <small>/ ' + emps.length + '</small>'; }).catch(function () { var el = $('#dsumsig .dv'); if (el) el.textContent = '—'; });
+      loadSigned(true).then(function (items) { var cov = covOf(items, 'jd'), ok = emps.filter(function (e) { return covState(cov[e[0]]) === 'ok'; }).length, el = $('#dsumsig .dv'); if (el) el.innerHTML = ok + ' <small>/ ' + emps.length + '</small>'; }).catch(function () { var el = $('#dsumsig .dv'); if (el) el.textContent = '—'; });
     } },
   sign: { full: true, ok: function () { return role() !== 'auditor'; }, html: function () { return '<div class="card lwid" data-w="sign"><div class="hd"><h2>تغطية توقيع الأوصاف والاستمارات</h2><span class="en">حسب الهيكل التنظيمي في الـ ERP</span></div><div class="bd" id="dsign">' + coverageHTML('cv') + '</div></div>'; },
     fill: function () { bindCoverage($('#dsign'), 'cv'); } },
