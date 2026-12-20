@@ -871,6 +871,7 @@ const R = {
     if (!isNew && !JOBS[j.code]) err('not_found', 'الوصف الوظيفي غير موجود');
     checkKpis(j.b.kpis);
     const ed = await getJSON('edits', {}); ed.jobs = ed.jobs || {}; ed.jobs[j.code] = j;
+    delete ed.jdDrafts; /* the withdrawn draft workflow of 4.7 left one draft behind */
     if (newLink) { const a = await auth(token); ed.jobMap = { ...(ed.jobMap || {}), [j.code]: { erp: newLink.code, name: newLink.name, dept: newLink.dept, old: j.code, method: 'new_jd', at: now(), by: a.u.name } }; }
     await setJSON('edits', ed);
     await logVisit(meJ.email, meJ.u ? meJ.u.name : meJ.email, isNew ? 'jd-new' : 'jd-save', j.code + ' ' + (j.ar || j.en));
