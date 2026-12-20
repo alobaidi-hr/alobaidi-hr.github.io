@@ -2817,7 +2817,7 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.7.2';
+var APP_VERSION = '4.8.0';
 var ADMIN_ONLY = ['inbox', 'archive', 'trash', 'users', 'activity', 'law', 'settings'];
 var AUDITOR_OK = /^(home|records|jd|kpi|gov|library|data|dashboard)$/;
 function routeOk(r) {
@@ -4538,7 +4538,8 @@ VIEWS.positions = function (v, shared) {
       '<div class="msg" id="pp_msg"></div></div><div class="bd" style="border-top:1px solid var(--line)"><div class="actions" style="margin:0"><button class="btn pri" id="pp_ok">حفظ</button><button class="btn sec" data-close>إلغاء</button>' + (id ? '<button class="btn danger" id="pp_del" style="margin-inline-start:auto">' + ic('trash') + 'حذف المنصب</button>' : '') + '</div></div></div></div>');
     $('#pp_fq').oninput = function () { var q = foldQ(this.value); $$('#pp_pick label').forEach(function (l) { l.hidden = q && l.dataset.k.indexOf(q) < 0; }); };
     $('#pp_pick').onchange = function () { var n = $$('#pp_pick input:checked').length; $('#pp_n').textContent = n; if (+$('#pp_cnt').value < n) $('#pp_cnt').value = n; };
-    $('#pp_jd').onchange = function () { var j = JOB[this.value]; if (!j) return; $('#pp_ar').value = j.ar || ''; $('#pp_en').value = j.en || ''; $('#pp_d').value = j.dept; };
+    var lockT = function () { var on = !!JOB[$('#pp_jd').value]; ['#pp_ar', '#pp_en', '#pp_d'].forEach(function (k) { $(k).disabled = on; $(k).title = on ? 'يتبع الوصف الوظيفي — يُعدَّل من الوصف نفسه' : ''; }); };
+    $('#pp_jd').onchange = function () { var j = JOB[this.value]; if (j) { $('#pp_ar').value = j.ar || ''; $('#pp_en').value = j.en || ''; $('#pp_d').value = j.dept; } lockT(); }; lockT();
     $('#pp_ok').onclick = function () {
       var chosen = $$('#pp_pick input:checked').map(function (x) { return x.value; });
       var o = { id: p.id, ar: $('#pp_ar').value.trim(), en: $('#pp_en').value.trim(), jd: $('#pp_jd').value, dept: +$('#pp_d').value || 0, parent: $('#pp_par').value, dotted: Array.prototype.slice.call($('#pp_dot').selectedOptions).map(function (x) { return x.value; }).slice(0, 6),

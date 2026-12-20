@@ -422,6 +422,35 @@ const swapName = (txt, from, to) => {
   while (i >= 0) { if (!isLetter(t[i - 1]) && !isLetter(t[i + f.length])) return t.slice(0, i) + to + t.slice(i + f.length); i = lo.indexOf(lf, i + 1); }
   return t;
 };
+/* copies follow their source, so an edit in one place shows everywhere: the «reports to» line of everyone with a
+   manager is rebuilt from that manager's current name and job title, and the position chart follows each holder's
+   current job description (positions read their titles live from the description, see positionsGet) */
+function syncDerived(ed) {
+  const cur = applyEdits(BASE, ed), J = Object.fromEntries(cur.jobs.map((j) => [j.code, j])), byId = new Map(cur.emps.map((e) => [e[0], e]));
+  const P = ed.profiles || {}, out = { reports: 0, positions: 0 }, part = (t) => { const i = String(t || '').indexOf(' — '); return i < 0 ? [String(t || ''), ''] : [String(t).slice(0, i), String(t).slice(i + 3)]; };
+  for (const e of cur.emps) {
+    const pf = P[e[0]]; if (!pf || !pf.mgrId) continue; const m = byId.get(pf.mgrId); if (!m || m[0] === e[0]) continue;
+    const j = J[m[2]] || {}, [n5] = part(e[5]), [n6] = part(e[6]), same = foldTitle(n5) === foldTitle(m[1]);
+    const r5 = m[1] + (j.en ? ' — ' + j.en : ''), r6 = (same && n6 ? n6 : m[1]) + (j.ar ? ' — ' + j.ar : '');
+    if (String(e[5] || '') !== r5 || String(e[6] || '') !== r6) { ed.emps = ed.emps || {}; ed.emps[e[0]] = [e[0], e[1], e[2], e[3], e[4], r5, r6]; out.reports++; }
+    if (pf.mgr !== m[1]) P[e[0]] = { ...pf, mgr: m[1] };
+  }
+  const list = ed.positions && ed.positions.list;
+  if (list && list.length) {
+    const held = new Set();
+    for (const p of list) {
+      const ids = (Array.isArray(p.emps) ? p.emps : p.emp ? [p.emp] : []).filter((id) => { const e = byId.get(id); return e && (!p.jd || e[2] === p.jd); });
+      if (ids.length !== (p.emps || []).length || p.emp) { out.positions++; } p.emps = ids; delete p.emp; ids.forEach((id) => held.add(id));
+    }
+    for (const e of cur.emps) {
+      if (held.has(e[0])) continue; const p = list.find((x) => x.jd && x.jd === e[2]); if (!p) continue;
+      p.emps.push(e[0]); p.count = Math.max(Number(p.count) || 0, p.emps.length); held.add(e[0]); out.positions++;
+    }
+    if (out.positions) { ed.positions.rev = (ed.positions.rev || 0) + 1; ed.positions.at = now(); }
+  }
+  return out;
+}
+
 function renameRefs(ed, id, from, to) {
   /* edits only: other employees reporting to him, department heads, org placements */
   let reports = 0, heads = 0;
@@ -872,10 +901,11 @@ const R = {
     checkKpis(j.b.kpis);
     const ed = await getJSON('edits', {}); ed.jobs = ed.jobs || {}; ed.jobs[j.code] = j;
     delete ed.jdDrafts; /* the withdrawn draft workflow of 4.7 left one draft behind */
+    const synced = syncDerived(ed);
     if (newLink) { const a = await auth(token); ed.jobMap = { ...(ed.jobMap || {}), [j.code]: { erp: newLink.code, name: newLink.name, dept: newLink.dept, old: j.code, method: 'new_jd', at: now(), by: a.u.name } }; }
     await setJSON('edits', ed);
     await logVisit(meJ.email, meJ.u ? meJ.u.name : meJ.email, isNew ? 'jd-new' : 'jd-save', j.code + ' ' + (j.ar || j.en));
-    return { job: j };
+    return { job: j, synced };
   },
   async deleteJob({ token, code }) {
     await admin(token); await loadData(); if (!JOBS[code]) err('not_found', 'الوصف الوظيفي غير موجود');
@@ -915,10 +945,11 @@ const R = {
     let renamed = null;
     if (!isNew && old[1] !== e[1]) { pf.history.push({ d: now(), t: 'rename', from: old[1], to: e[1], by: me.email }); renamed = renameRefs(ed, e[0], old[1], e[1]); }
     pf.history = pf.history.slice(-50); ed.profiles[e[0]] = pf;
+    const synced = syncDerived(ed);
     await setJSON('edits', ed);
     if (renamed) { Object.assign(renamed, await renameStored(e[0], old[1], e[1])); await logVisit(me.email, me.u ? me.u.name : me.email, 'emp-rename', e[0] + ': ' + old[1] + ' > ' + e[1]); }
     else await logVisit(me.email, me.u ? me.u.name : me.email, isNew ? 'emp-new' : 'emp-save', e[0] + ' ' + e[1]);
-    return { emp: e, profile: pf, renamed };
+    return { emp: e, profile: pf, renamed, synced };
   },
   async deleteEmp({ token, id }) {
     await loadData(); const old = SEED.emps.find((x) => x[0] === id); if (!old) err('not_found', 'الموظف غير موجود');
@@ -1622,6 +1653,7 @@ const R = {
     if (!JOBS[a.e[2]]) err('invalid', 'وظيفته ' + a.e[2] + ' لم تعد موجودة: أعد تعيينه من شاشة الموظفين');
     ed.emps = ed.emps || {}; ed.emps[String(id)] = a.e; delete ed.archived[String(id)];
     ed.profiles = ed.profiles || {}; const pf = ed.profiles[String(id)] = { ...(ed.profiles[String(id)] || {}) }; pf.history = (pf.history || []).concat([{ d: now(), t: 'restore', by: email }]);
+    syncDerived(ed);
     await setJSON('edits', ed); await logVisit(email, u.name, 'emp-restore', id + ' ' + a.e[1]); return { restored: id };
   },
   async purgeArchived({ token, id, reason }) {
@@ -1639,6 +1671,7 @@ const R = {
     const list = (P.list || []).map((x) => {
       const ids = (Array.isArray(x.emps) ? x.emps : x.emp ? [x.emp] : []).filter((id) => byId.has(id));
       const occ = ids.map((id) => { const e = byId.get(id), pf = SEED.profiles[id] || {}; return { id, name: e[1], empno: pf.empno || '', br: e[4] || e[3] || '' }; });
+      const jl = x.jd && JOBS[x.jd]; if (jl) { x = { ...x, ar: jl.ar || x.ar, en: jl.en || x.en, dept: jl.dept || x.dept }; }
       return { ...x, emps: ids, emp: undefined, count: Math.max(Number(x.count) || 0, ids.length, ids.length ? 0 : 1), hire: Number(x.hire) === Number(x.hire) && x.hire !== true ? Number(x.hire) || 0 : (x.hire ? 1 : 0), dotted: Array.isArray(x.dotted) ? x.dotted : [], occ };
     });
     return { list, rev: P.rev || 0, at: P.at || '', by: P.by || '', canEdit: u.role === 'admin' };
@@ -1768,6 +1801,7 @@ const R = {
     const byId = new Map(SEED.emps.map((e) => [e[0], e])), P = ed.positions || { list: [] }, used = new Set();
     const list = (P.list || []).map((x) => {
       const ids = (Array.isArray(x.emps) ? x.emps : x.emp ? [x.emp] : []).filter((id) => byId.has(id)); used.add(Number(x.dept) || 0);
+      const jl = x.jd && JOBS[x.jd]; if (jl) x = { ...x, ar: jl.ar || x.ar, en: jl.en || x.en, dept: jl.dept || x.dept };
       return { id: x.id, ar: x.ar || '', en: x.en || '', jd: x.jd ? (erpCodeOf(x.jd) || x.jd) : '', dept: Number(x.dept) || 0, parent: x.parent || '', dotted: x.dotted || [], emps: ids.map((_, i) => 'h' + i),
         count: Math.max(Number(x.count) || 0, ids.length, ids.length ? 0 : 1), hire: Number(x.hire) || 0, prio: x.prio || '', target: x.target || '', note: '', occ: ids.map((id) => ({ id: '', name: byId.get(id)[1], empno: '' })) };
     });
