@@ -1026,8 +1026,8 @@ function exportCSV(list) {
   var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
   var hd = ['Date التاريخ', 'Employee ID الرقم', 'Name الاسم', 'Job Code (ERP)', 'Job Title المسمى', 'Department القسم', 'Evaluator المقيم', 'Evaluator e-mail', 'Type النوع', 'Period الفترة', 'Section A', 'Section B', 'Final النهائية', 'Rating التقدير', 'Purpose سبب التقييم', 'Proposal الإجراء المقترح', 'Effective date', 'Justification المبررات', 'Recommendations التوصيات', 'System suggestion مقترح النظام', 'Status الحالة'];
   var rows = list.map(function (r) { var j = JOB[r.emp.code] || {}; return [r.updated, r.emp.id, r.emp.name, evCode(r), (j.ar || '') + ' / ' + (j.en || ''), deptName(r.emp.dept), r.ev.name, r.ev.email, TYPE[r.type][2], r.period, r.A, r.B, r.F, RATES[r.r][1] + ' / ' + RATES[r.r][0], PP[(r.pp && r.pp.k) || 'periodic'][1], ppDetail(r.pp), (r.pp && r.pp.date) || '', (r.pp && r.pp.why) || '', (r.rcs || r.rc).map(function (k) { return REC[k][0]; }).join('; '), r.rc.map(function (k) { return REC[k][0]; }).join('; '), STAT[r.status][2]].map(q).join(','); });
-  if (window.LO_SAVE) return window.LO_SAVE('L-O_Evaluations_' + new Date().toISOString().slice(0, 10) + '.csv', '\uFEFF' + [hd.map(q).join(',')].concat(rows).join('\r\n'));
-  var blob = new Blob(['﻿' + [hd.map(q).join(',')].concat(rows).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  if (window.LO_SAVE) return window.LO_SAVE('L-O_Evaluations_' + new Date().toISOString().slice(0, 10) + '.csv', '\uFEFF' + csvIssue('سجل التقييمات') + [hd.map(q).join(',')].concat(rows).join('\r\n'));
+  var blob = new Blob(['﻿' + csvIssue('سجل التقييمات') + [hd.map(q).join(',')].concat(rows).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'L-O_Evaluations_' + new Date().toISOString().slice(0, 10) + '.csv';
   document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
@@ -1143,6 +1143,7 @@ function exportERP() {
   var pick = function (j) { return { code: j.code, dept: j.dept, en: j.en, ar: j.ar, b: j.b }; };
   var file = { format: 'lo-hr.jd-kpi', version: 1, exportedAt: nowBaghdad(), source: location.href.split('#')[0].replace(/\?.*$/, ''),
     departments: S.data.depts.map(function (d) { return { no: d.no, en: d.en, ar: d.ar }; }), jobs: S.data.jobs.map(pick) };
+  var im = issueMeta('ملف الأوصاف والمؤشرات للـ ERP', 'json'); file.issued = { company: im.co, companyEn: im.coEn, system: im.sysEn, issuer: im.unit, issuerEn: im.unitEn, by: im.by, email: im.email, at: im.at, ref: im.ref, version: im.ver, developer: im.creditEn };
   saveBlob(new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' }), 'L-O_JD_KPI_for_ERP_' + nowBaghdad().slice(0, 10) + '.json');
   toast('تم تصدير ' + file.jobs.length + ' وصفاً وظيفياً');
 }
@@ -1733,11 +1734,31 @@ function paperPDF(rec, forPrint, html, name) {
         pdf.setFontSize(8); pdf.setTextColor(120); pdf.text('Page ' + (i + 1) + ' / ' + out.length, 210 - M, 297 - M - o.fH - 1.2, { align: 'right' });
       });
       var nm = name || fileBase(rec);
-      pdf.setProperties({ title: nm, author: 'L-O HR', creator: 'L-O HR — JD, KPIs & Performance' });
+      var im = issueMeta('', 'pdf'); pdf.setProperties({ title: nm, subject: im.sys + ' — ' + im.unit, author: im.by + ' — ' + im.unit, keywords: im.ref, creator: im.sysEn + ' v' + im.ver + ' — ' + im.co + ' — ' + im.creditEn });
       pdf.save(nm + '.pdf'); toast('تم تنزيل PDF');
     });
   }).catch(function (e) { $$('.pdfhost').forEach(function (x) { x.remove(); }); toast(e.message || 'تعذّر إنشاء PDF'); });
 }
+/* the same identity in every Word file: shield, wordmark and title in the header; issuer, date, reference, developer and page numbers in the footer; and the file's properties */
+function docxBrand(D, m, sz) {
+  var F = 'Arial', ORG = 'E15532', G = '6B6470', NB = { style: D.BorderStyle.NONE, size: 0, color: 'FFFFFF' }, nob = { top: NB, bottom: NB, left: NB, right: NB };
+  var run = function (x, o) { o = o || {}; return new D.TextRun({ text: String(x == null ? '' : x), font: F, size: o.size || 14, bold: !!o.b, color: o.c || G, rightToLeft: true }); };
+  var img = function (d, s, h) { return d && s ? new D.ImageRun({ data: b64bytes(d), transformation: { width: Math.round(s[0] / s[1] * h), height: h } }) : null; };
+  var shield = img(shieldSrc(), sz[0], 44), word = img((window.LO_IMG && LO_IMG.wordmark) || '', sz[1], 26);
+  var header = new D.Header({ children: [new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, borders: D.TableBorders.NONE, rows: [new D.TableRow({ children: [
+    new D.TableCell({ width: { size: 55, type: D.WidthType.PERCENTAGE }, borders: nob, verticalAlign: D.VerticalAlign.CENTER, children: [new D.Paragraph({ bidirectional: true, children: [shield, new D.TextRun({ text: '  ' }), word].filter(Boolean) })] }),
+    new D.TableCell({ width: { size: 45, type: D.WidthType.PERCENTAGE }, borders: nob, verticalAlign: D.VerticalAlign.CENTER, children: [
+      new D.Paragraph({ bidirectional: true, alignment: D.AlignmentType.END, children: [run(m.title, { b: true, size: 20, c: '231D2B' })] }),
+      new D.Paragraph({ bidirectional: true, alignment: D.AlignmentType.END, children: [run(m.unit + ' · ' + m.sys, { size: 13 })] }),
+      new D.Paragraph({ bidirectional: true, alignment: D.AlignmentType.END, children: [run('المرجع ' + m.ref, { size: 13, c: ORG, b: true })] })] })] })] }),
+    new D.Paragraph({ border: { bottom: { style: D.BorderStyle.SINGLE, size: 18, color: ORG, space: 2 } }, children: [] })] });
+  var footer = new D.Footer({ children: [
+    new D.Paragraph({ bidirectional: true, border: { top: { style: D.BorderStyle.SINGLE, size: 10, color: ORG, space: 2 } }, children: [run(m.co + ' · الجهة المصدرة: ' + m.unit + ' · أصدره: ' + m.by + ' · ' + m.at + ' · المرجع ' + m.ref)] }),
+    new D.Paragraph({ bidirectional: true, children: [run(m.credit + ' · ' + m.sysEn + ' v' + m.ver + '   —   صفحة '), new D.TextRun({ children: [D.PageNumber.CURRENT], font: F, size: 14, color: G }), run(' من '), new D.TextRun({ children: [D.PageNumber.TOTAL_PAGES], font: F, size: 14, color: G })] })] });
+  var props = { creator: m.by + ' — ' + m.unit, lastModifiedBy: m.by, title: m.title, subject: m.sys, keywords: m.ref, description: m.co + ' · ' + m.unit + ' · المرجع ' + m.ref + ' · ' + m.credit };
+  return { header: header, footer: footer, props: props };
+}
+function brandSizes() { return Promise.all([shieldSrc(), (window.LO_IMG && LO_IMG.wordmark) || ''].map(function (d) { return d && d.indexOf('data:') === 0 ? imgSize(d) : Promise.resolve(null); })); }
 function b64bytes(d) { var s = atob(String(d).split(',')[1] || ''), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
 function imgSize(d) { return new Promise(function (res) { var i = new Image(); i.onload = function () { res([i.width, i.height]); }; i.onerror = function () { res([1, 1]); }; i.src = d; }); }
 var PRINT_DOCX = true;
@@ -1795,22 +1816,33 @@ function paperDOCX(r) {
     if (PRINT_DOCX) { var dm = deptManagerOf(r); chain = [['dm', 'مدير القسم — ' + (dm[1] || ''), dm[0]], ['empp', 'الموظف — اطّلعت على التقييم', r.emp.name + ' · ' + r.emp.id]]; }
     body.push(table([{ cells: chain.map(function (c, i) { return H((i + 1) + ' · ' + c[1]); }) }, { cells: chain.map(function (c) { var s = sigs[c[0]], im = s && s.img ? pic(ki[c[0]], 34) : null; return { v: [P(im ? [im] : [run(s && s.paper ? 'توقيع ورقي' : ' ')], { al: D.AlignmentType.CENTER, sb: 40 }), P(run(c[2] || '', { b: true, size: 15 }), { al: D.AlignmentType.CENTER }), P(run(s && s.at ? (s.paper ? 'توقيع ورقي' : 'موقّع إلكترونياً') : 'التوقيع والتاريخ', { size: 13, c: '6B6470' }), { al: D.AlignmentType.CENTER }), P(run(s && s.at ? 'التاريخ: \u2066' + sigDate(s.at) + '\u2069' : ' ', { b: true, size: 14 }), { al: D.AlignmentType.CENTER })] }; }) }]));
     if (PRINT_DOCX) body.push(P([run('رمز الاستمارة للأرشفة: ', { size: 15 }), run(formCode(r) + ' · ' + r.emp.id, { b: true, size: 22 })], { sb: 120, al: D.AlignmentType.CENTER }));
-    var header = new D.Header({ children: [new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE }, borders: D.TableBorders.NONE, rows: [new D.TableRow({ children: [
-      new D.TableCell({ width: { size: 50, type: D.WidthType.PERCENTAGE }, borders: { top: { style: D.BorderStyle.NONE }, bottom: { style: D.BorderStyle.NONE }, left: { style: D.BorderStyle.NONE }, right: { style: D.BorderStyle.NONE } }, children: [P([pic(0, 46), run('  ')].concat(pic(1, 26) ? [pic(1, 26)] : []).filter(Boolean))] }),
-      new D.TableCell({ width: { size: 50, type: D.WidthType.PERCENTAGE }, borders: { top: { style: D.BorderStyle.NONE }, bottom: { style: D.BorderStyle.NONE }, left: { style: D.BorderStyle.NONE }, right: { style: D.BorderStyle.NONE } }, children: [P(run('استمارة تقييم الأداء الوظيفي', { b: true, size: 22 }), { al: D.AlignmentType.END }), P(run('EMPLOYEE PERFORMANCE EVALUATION', { size: 13, c: '6B6470' }), { al: D.AlignmentType.END }), P(run('HR-EVAL-' + r.id + ' · ' + ((S.brand || {}).company_ar || 'شركة الليث العبيدي'), { size: 13, c: '6B6470' }), { al: D.AlignmentType.END })] })] })] }),
-      new D.Paragraph({ border: { bottom: { style: D.BorderStyle.SINGLE, size: 18, color: ORG, space: 2 } }, children: [] })] });
-    var footer = new D.Footer({ children: [new D.Paragraph({ bidirectional: true, border: { top: { style: D.BorderStyle.SINGLE, size: 10, color: ORG, space: 2 } }, tabStops: [{ type: D.TabStopType.LEFT, position: 0 }], children: [run('إعداد مدير الموارد البشرية أوس فراس الشلال · ' + ((S.brand || {}).company_ar || 'شركة الليث العبيدي') + '   —   صفحة ', { size: 13, c: '6B6470' }), new D.TextRun({ children: [D.PageNumber.CURRENT], font: F, size: 13, color: '6B6470' }), run(' من ', { size: 13, c: '6B6470' }), new D.TextRun({ children: [D.PageNumber.TOTAL_PAGES], font: F, size: 13, color: '6B6470' })] })] });
-    var doc = new D.Document({ creator: 'L-O HR', title: 'Employee Performance Evaluation', styles: { default: { document: { run: { font: F, size: 17, rightToLeft: true } } } },
-      sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1500, bottom: 900, left: 650, right: 650, header: 280, footer: 300 } } }, headers: { default: header }, footers: { default: footer }, children: body }] });
+    var bm = docxBrand(D, issueMeta('استمارة تقييم الأداء — ' + r.emp.name + ' — ' + r.period, 'docx'), sz), header = bm.header, footer = bm.footer;
+    var doc = new D.Document(Object.assign(bm.props, { styles: { default: { document: { run: { font: F, size: 17, rightToLeft: true } } } },
+      sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1500, bottom: 900, left: 650, right: 650, header: 280, footer: 300 } } }, headers: { default: header }, footers: { default: footer }, children: body }] }));
     return D.Packer.toBlob(doc).then(function (blob) { saveBlob(blob, fileBase(r) + '.docx'); toast('تم تنزيل ملف Word'); });
   }).catch(function (e) { console.error(e); toast(e.message || 'تعذّر إنشاء ملف Word'); });
 }
 
 /* ---------------------------------------------------------------- paper (print) */
+/* the system's identity on every file it issues: company, system, issuing department, who issued it, when, a reference, the developer */
+var BRAND = { co: 'شركة الليث العبيدي — مجموعة الليث العبيدي', coEn: 'Al-Laith Al-Obaidi Group', sys: 'نظام الأوصاف الوظيفية ومؤشرات الأداء وتقييم الأداء', sysEn: 'L-O HR — Job Descriptions, KPIs & Performance',
+  unit: 'دائرة الموارد البشرية – العراق', unitEn: 'Human Resources Department – Iraq', credit: 'بناء وتطوير: السيد أوس فراس الشلال — مدير دائرة الموارد البشرية – العراق', creditEn: 'Built & developed by Aws Firas Al-Shalal, HR Manager – Iraq' };
+var LAST_ISSUE = null;
+function issueMeta(title, kind, file) {
+  /* one reference per export; a print job that builds several papers within a moment shares it */
+  if (LAST_ISSUE && Date.now() - LAST_ISSUE.t < 2500 && (!title || LAST_ISSUE.m.title === title)) return LAST_ISSUE.m;
+  var at = nowBaghdad().slice(0, 16), rnd = ''; for (var i = 0; i < 4; i++) rnd += '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'.charAt(Math.floor(Math.random() * 32));
+  var m = Object.assign({ title: String(title || 'وثيقة'), ref: 'LO-HR-' + at.replace(/\D/g, '').slice(2, 12) + '-' + rnd, at: at, by: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '', ver: APP_VERSION }, BRAND);
+  LAST_ISSUE = { m: m, t: Date.now() };
+  if (kind && kind !== 'print') issueLog(m, kind);
+  return m;
+}
+function issueLog(m, kind) { var k = kind + m.ref; if (m['l' + k]) return; m['l' + k] = 1; try { if (S.token) api('logView', { kind: 'issue', ref: kind + ' ' + m.ref + ' ' + m.title.slice(0, 60) }).catch(function () {}); } catch (e) { } }
+function issueLines(m, sep) { sep = sep || '\n'; return [m.co + ' · ' + m.coEn, m.sys, 'الجهة المصدرة: ' + m.unit, 'أصدره: ' + m.by + (m.email ? ' <' + m.email + '>' : ''), 'التاريخ: ' + m.at + ' (بغداد)', 'المرجع: ' + m.ref, m.credit + ' · إصدار النظام ' + m.ver].join(sep); }
 function letterhead(title, en, ref) {
   return '<div class="lh"><img class="s" src="' + esc(shieldSrc()) + '" alt=""><img class="w" src="' + LO_IMG.wordmark + '" alt=""><div class="doc"><b>' + title + '</b>' + en + '<br>' + ref + '</div></div><div class="stripe"></div>';
 }
-function paperFoot() { return '<div class="ft"><span>إعداد مدير الموارد البشرية أوس فراس الشلال · Prepared by HR Manager Aws Firas Al-Shalal</span><span class="num">HR — JD, KPIs &amp; Performance · v1.0</span></div>'; }
+function paperFoot(title) { var m = issueMeta(title || '', 'print'); return '<div class="ft"><span>' + esc(m.co) + ' · الجهة المصدرة: ' + esc(m.unit) + '<br>أصدره: ' + esc(m.by) + ' · ' + esc(m.at) + ' · المرجع <b class="num">' + esc(m.ref) + '</b></span><span style="text-align:left">' + esc(m.credit) + '<br><span class="num">' + esc(m.sysEn) + ' · v' + esc(m.ver) + '</span></span></div>'; }
 function evalPaper(r) {
   var j0 = JOB[r.emp.code] || { ar: r.emp.code, en: '', b: { kpis: [] } }, j = r.k ? { ar: j0.ar, en: j0.en, b: { kpis: r.k } } : j0, d = DEPT[r.emp.dept] || {}, crit = r.cw || S.data.crit, t = TYPE[r.type];
   var box = function (on) { return '<span class="chk' + (on ? ' on' : '') + '"></span>'; };
@@ -1933,7 +1965,7 @@ function framePapers(pa) {
 }
 function printPapers(htmls) {
   if (window.LO_PRINT) return window.LO_PRINT(htmls);
-  var pa = $('#printArea'); pa.innerHTML = htmls.join(''); fitPapers(pa); framePapers(pa);
+  var pa = $('#printArea'); pa.innerHTML = htmls.join(''); $$('.paper', pa).forEach(function (p) { if (!$('.ft', p)) p.insertAdjacentHTML('beforeend', paperFoot()); }); if (LAST_ISSUE) issueLog(LAST_ISSUE.m, 'print'); fitPapers(pa); framePapers(pa);
   var imgs = $$('img', pa), go = function () { fitPapers(pa); document.body.classList.add('printing'); window.print(); };
   var pending = imgs.filter(function (i) { return !i.complete; }).length;
   if (!pending) go(); else imgs.forEach(function (i) { if (!i.complete) i.onload = i.onerror = function () { if (--pending === 0) go(); }; });
@@ -2211,7 +2243,7 @@ function exportRecordsCSV(l) {
   var rows = [['المرجع', 'النوع', 'العنوان', 'الرقم الوظيفي', 'الاسم', 'القسم', 'الفرع', 'الشركة', 'تاريخ الرفع', 'الاعتماد النهائي', 'النفاذ', 'النسخة', 'الدرجة', 'الحالة', 'التنفيذ', 'يستبدل', 'استُبدل بـ', 'ملاحظات مفتوحة']].concat(l.map(function (x) {
     return [x.ref, x.typeName, x.title, x.emp.id, x.emp.name, x.emp.deptName, x.emp.branch, x.emp.companyName, x.submitted, x.approvedAt, x.effective, x.v, x.F, RSTAT_AR[x.status][0], EXEC_AR[x.exec.status][0], x.supersedes, x.supersededBy, x.notesOpen || 0];
   }));
-  saveBlob(new Blob(['﻿' + rows.map(function (r) { return r.map(q).join(','); }).join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'L-O_Official_Approvals_' + nowBaghdad().slice(0, 10) + '.csv');
+  saveBlob(new Blob(['﻿' + csvIssue('سجل الموافقات الرسمية') + rows.map(function (r) { return r.map(q).join(','); }).join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'L-O_Official_Approvals_' + nowBaghdad().slice(0, 10) + '.csv');
   api('logView', { kind: 'records-export', ref: l.length + ' rows' }).catch(function () {});
 }
 function chainOn(k) { var c = S.data.chain || {}; return c[k] !== false; }
@@ -2407,20 +2439,21 @@ function libOpen(it) {
   libFetch(it, function (f) { var p = $('#lbp'), b = $('#lbb'); if (p) p.textContent = Math.round(f * 100) + '%'; if (b) b.style.width = Math.round(f * 100) + '%'; }).then(function (url) {
     var v = $('#lbv'); if (!v) return; v.style.padding = '0';
     var name = it.file || (it.title + (it.mime === 'application/pdf' ? '.pdf' : '.mp4'));
-    $('#lbt').innerHTML = '<a class="btn sec sm" href="' + url + '" target="_blank" rel="noopener">فتح في نافذة جديدة</a> <a class="btn sec sm" download="' + esc(name) + '" href="' + url + '">' + ic('dl') + 'تنزيل</a>';
+    $('#lbt').innerHTML = '<a class="btn sec sm" download="' + esc(name) + '" href="' + url + '">' + ic('dl') + 'تنزيل</a>';
     v.innerHTML = /^video\//.test(it.mime) ? '<video src="' + url + '" controls autoplay playsinline style="width:100%;max-height:78vh;border-radius:8px;background:#000"></video>'
       : /^image\//.test(it.mime) ? '<img src="' + url + '" alt="" style="max-width:100%;border-radius:8px">'
       : '<div id="lbpg" style="height:78vh;overflow:auto;background:var(--surface2);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:10px;align-items:center"><div class="muted" id="lbpm">يجهّز الصفحات…</div></div>';
     if (it.mime === 'application/pdf') libPdf(url);
   }).catch(function (e) { var v = $('#lbv'); if (v) v.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
 }
-function libPdf(url) {
+function libPdf(url, bid) {
+  bid = bid || 'lbpg';
   /* pages are drawn by pdf.js so the guide reads the same on phones, where the browser shows no PDF inside a page */
   loadScript(OCR.pdf).then(function () {
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = OCR.worker;
     return window.pdfjsLib.getDocument(url).promise;
   }).then(function (pdf) {
-    var box = $('#lbpg'); if (!box) return; box.innerHTML = '';
+    var box = $('#' + bid); if (!box) return; box.innerHTML = '';
     var w = Math.min(box.clientWidth - 20, 1400), dpr = Math.min(window.devicePixelRatio || 1, 2), slots = [];
     for (var i = 1; i <= pdf.numPages; i++) { var c = document.createElement('canvas'); c.dataset.p = i; c.style.cssText = 'width:' + w + 'px;max-width:100%;background:#fff;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.12);aspect-ratio:16/9'; box.appendChild(c); slots.push(c); }
     var draw = function (c) {
@@ -2429,7 +2462,32 @@ function libPdf(url) {
     };
     if ('IntersectionObserver' in window) { var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { draw(e.target); io.unobserve(e.target); } }); }, { root: box, rootMargin: '600px' }); slots.forEach(function (c) { io.observe(c); }); }
     else slots.forEach(draw);
-  }).catch(function () { var box = $('#lbpg'); if (box) box.innerHTML = '<iframe src="' + url + '" style="width:100%;height:100%;border:0;background:#fff"></iframe>'; });
+  }).catch(function () { var box = $('#' + bid); if (box) box.innerHTML = '<iframe src="' + url + '" style="width:100%;height:100%;border:0;background:#fff"></iframe>'; });
+}
+/* every stored document opens inside the system: a layer above any open window, PDF pages drawn by pdf.js (phones show no PDF in a page) */
+function docView(o) {
+  docClose(); var L = document.createElement('div'); L.className = 'modal docl'; L.id = 'docLayer'; L.style.zIndex = 80;
+  var pdf = o.mime === 'application/pdf', img = /^image\//.test(o.mime || ''), vid = /^video\//.test(o.mime || '');
+  L.innerHTML = '<div class="mbox wide"><div class="mtool"><b>' + esc(o.title || 'وثيقة') + '</b>' + (o.sub ? '<span class="muted num">' + esc(o.sub) + '</span>' : '') + '<span class="grow"></span>' +
+    (pdf ? '<button class="btn sec sm" id="dvp">' + ic('print') + 'طباعة</button>' : '') +
+    '<a class="btn sec sm" download="' + esc(o.name || 'document') + '" href="' + o.url + '">' + ic('dl') + 'تنزيل</a><button class="btn sec sm" id="dvx">إغلاق ✕</button></div>' +
+    (pdf ? '<div id="dvpg" style="height:80vh;overflow:auto;background:var(--surface2);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:10px;align-items:center"><div class="muted">يجهّز الصفحات…</div></div>'
+      : img ? '<div style="background:var(--surface);border-radius:8px;padding:10px;text-align:center"><img src="' + o.url + '" alt="" style="max-width:100%;border-radius:6px"></div>'
+      : vid ? '<video src="' + o.url + '" controls autoplay playsinline style="width:100%;max-height:80vh;border-radius:8px;background:#000"></video>'
+      : '<div class="empty" style="background:var(--surface);border-radius:8px">هذا النوع من الملفات لا يُعرض داخل المتصفح — استخدم «تنزيل».</div>') + '</div>';
+  document.body.appendChild(L);
+  L.addEventListener('click', function (e) { if (e.target === L || e.target.closest('#dvx')) docClose(); });
+  var pb = $('#dvp', L); if (pb) pb.onclick = function () { var f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; f.src = o.url; document.body.appendChild(f); f.onload = function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast('استخدم «تنزيل» ثم اطبع'); } setTimeout(function () { f.remove(); }, 60000); }; };
+  if (pdf) libPdf(o.url, 'dvpg');
+  L._url = o.revoke ? o.url : null;
+}
+function docClose() { var L = $('#docLayer'); if (!L) return false; if (L._url) setTimeout(function (u) { URL.revokeObjectURL(u); }.bind(null, L._url), 1000); L.remove(); return true; }
+window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('#docLayer')) { docClose(); e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+function openSigned(id) {
+  return api('signedGet', { id: id }).then(function (r) {
+    var d = r.data, it = r.item || {}, mime = d.slice(5, d.indexOf(';')), bin = atob(d.split(',')[1]), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    docView({ title: it.empName || 'وثيقة موقّعة', sub: it.empId || '', url: URL.createObjectURL(new Blob([u], { type: mime })), mime: mime, name: it.file || (id + (mime === 'application/pdf' ? '.pdf' : '')), revoke: true });
+  }).catch(function (e) { toast(e.message); });
 }
 function libThumb(f) {
   /* a small picture of the first page or frame, drawn in the browser, for the library card */
@@ -2702,18 +2760,14 @@ function downloadSigned(list, label) {
     }).catch(function () { fail++; }).then(function () { var m = $('#zpm'), b = $('#zpb'); if (m) m.textContent = 'تم ' + i + ' من ' + list.length; if (b) b.style.width = Math.round(i / list.length * 100) + '%'; return next(); });
   };
   return next().then(function () {
+    var im = issueMeta('الوثائق الموقّعة' + (label ? ' - ' + label : ''), 'zip');
+    files.unshift({ name: '00 - بيانات الإصدار.txt', bytes: new TextEncoder().encode('\uFEFF' + issueLines(im, '\r\n') + '\r\nعدد الملفات: ' + files.length + '\r\n') });
     var a = document.createElement('a'), url = URL.createObjectURL(makeZip(files));
     a.href = url; a.download = 'الوثائق الموقّعة' + (label ? ' - ' + label : '') + ' - ' + new Date().toISOString().slice(0, 10) + '.zip'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
     closeModal(); toast('نُزّل ' + files.length + ' ملف' + (fail ? ' — تعذّر ' + fail : ''));
   });
 }
 function sgPill(x) { return x.st === 'pending' ? '<span class="pill r1">بانتظار الاعتماد</span>' : x.st === 'rejected' ? '<span class="pill r0">مرفوض</span>' : ''; }
-function openSigned(id) {
-  api('signedGet', { id: id }).then(function (r) {
-    var it = r.item, view = /^data:application\/pdf/.test(r.data) ? '<iframe src="' + r.data + '" style="width:100%;height:75vh;border:0;border-radius:8px;background:#fff"></iframe>' : '<img src="' + r.data + '" alt="" style="max-width:100%;border-radius:8px">';
-    modal('<div class="mbox"><div class="mtool"><b>' + esc(it.empName || 'غير موزّع') + '</b><span class="muted num">' + esc(it.empId) + '</span><span class="grow"></span><a class="btn sec sm" download="' + esc(it.file || (it.id + '.pdf')) + '" href="' + r.data + '">' + ic('dl') + 'تنزيل</a><button class="btn sec sm" data-close>إغلاق ✕</button></div>' + view + '</div>');
-  }).catch(function (e) { toast(e.message); });
-}
 function signedForEmp(id, box) {
   if (!box) return;
   api('signedList').then(function (r) { var l = r.items.filter(function (x) { return x.empId === id; });
@@ -2879,9 +2933,10 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '5.0.0';
+var APP_VERSION = '5.1.0';
 /* what changed in each release, newest first — the version badge opens it, for the system owner only */
 var RELEASES = [
+  ['5.1.0', '2026-12-22', ['الوثائق الموقّعة تُفتح داخل النظام في نافذة عرض فوق الشاشة نفسها، مع طباعة وتنزيل، وEsc يغلقها فقط', 'كل ملف يصدر من النظام يحمل هويته: Excel وWord وPDF والطباعة وCSV وملف الـ ERP وZIP الوثائق — الشعار واسم الشركة واسم النظام والجهة المصدرة (دائرة الموارد البشرية – العراق) ومن أصدره والتاريخ ورقم مرجعي وعبارة «بناء وتطوير»، وتُكتب أيضاً في خصائص الملف', 'كل إصدار ملف يُسجَّل في حركات النظام برقمه المرجعي']],
   ['5.0.0', '2026-12-22', ['المكتبة التعليمية: دورة فيديو بالترتيب مع علامة «شوهد» والتشغيل التلقائي للتالي، ترتيب المواد بالسحب، استبدال ملف المادة، وفيديوات شرح جاهزة للتحديثات الجديدة', 'هيكل المناصب صار هيكلاً هرمياً تخطّطه بنفسك: وضع التخطيط، سحب وإفلات لنقل المناصب، إضافة وتعديل وحذف، تراجع وإلغاء، ولا يُحفظ شيء حتى تضغط «حفظ»', 'أُلغيت تحديثات الهيكل السابقة: ورقة الـ ERP، الارتباط المنقّط، رابط الاطلاع، وتحديث المناصب تلقائياً من الأوصاف']],
   ['4.9.1', '2026-12-22', ['«المنصب في الهيكل» يتبع الوصف الوظيفي: إذا بقي فيه مسمى وظيفة سابقة بعد النقل يأخذ مسمى الوظيفة الحالية']],
   ['4.9.0', '2026-12-20', ['سجل الإصدارات: شارة الإصدار في أسفل الشاشة تفتح ما تغيّر في كل إصدار، ولا يراها إلا مالك النظام']],
@@ -3063,13 +3118,18 @@ function pageExport(kind, title) {
   logView('export', kind + ' ' + title.slice(0, 60));
 }
 function exportSheets(kind, title, sheets, base) {
-  if (kind === 'xlsx') { XL.save(sheets, base + '.xlsx'); toast('تم تنزيل ملف Excel'); }
-  else if (kind === 'csv') { var s = sheets[0]; saveFile(base + '.csv', '﻿' + [s.head].concat(s.rows).map(function (r) { return r.map(csvQ).join(','); }).join('\r\n'), 'text/csv;charset=utf-8'); }
+  if (kind === 'xlsx') { XL.save(sheets, base + '.xlsx', { title: title }); toast('تم تنزيل ملف Excel'); }
+  else if (kind === 'csv') { var s = sheets[0]; saveFile(base + '.csv', '﻿' + csvIssue(title) + [s.head].concat(s.rows).map(function (r) { return r.map(csvQ).join(','); }).join('\r\n'), 'text/csv;charset=utf-8'); }
   else if (kind === 'docx') sheetsDOCX(title, sheets, base + '.docx');
   else if (kind === 'pdf') printPapers(sheets.map(function (s, i) {
     return '<div class="paper">' + letterhead(i ? s.name : title, s.name, '') + '<table class="t" style="font-size:10.5px"><thead><tr>' + s.head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       s.rows.map(function (r) { return '<tr>' + r.map(function (x) { return '<td>' + esc(x) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
   }));
+}
+function csvIssue(title, kind) {
+  /* the identity block on top of a CSV: a few lines, then a blank line, then the table (uploads look for the header within the first 15 rows) */
+  var m = issueMeta(title, kind || 'csv'), q = function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; };
+  return issueLines(m, '\n').split('\n').map(q).concat(['']).join('\r\n') + '\r\n';
 }
 function csvQ(v) { v = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }
 function saveFile(name, data, type) {
@@ -3078,12 +3138,13 @@ function saveFile(name, data, type) {
 }
 function sheetsDOCX(title, sheets, name) {
   toast('جارٍ إنشاء ملف Word…');
-  return loadScript(VENDOR + 'docx.min.js').then(function () {
-    var D = window.docx, F = 'Arial', LINE = 'D9D2CC', SOFT = 'F6F1EC';
+  var m = issueMeta(title, 'docx');
+  return loadScript(VENDOR + 'docx.min.js').then(brandSizes).then(function (sz) {
+    var D = window.docx, F = 'Arial', LINE = 'D9D2CC', SOFT = 'F6F1EC', bm = docxBrand(D, m, sz);
     var run = function (x, o) { o = o || {}; return new D.TextRun({ text: String(x == null ? '' : x), font: F, size: o.size || 16, bold: !!o.b, color: o.c || '231D2B', rightToLeft: true }); };
     var P = function (x, o) { o = o || {}; return new D.Paragraph({ bidirectional: true, spacing: { before: o.sb || 0, after: o.sa || 0 }, children: [run(x, o)] }); };
     var bd = { style: D.BorderStyle.SINGLE, size: 4, color: LINE }, borders = { top: bd, bottom: bd, left: bd, right: bd };
-    var body = [P(title, { b: true, size: 30, sa: 80, c: 'E15532' }), P('شركة الليث العبيدي — ' + new Date().toISOString().slice(0, 10) + ' — ' + S.user.name, { size: 16, sa: 160, c: '6B6470' })];
+    var body = [P(title, { b: true, size: 30, sa: 80, c: 'E15532' }), P(m.co + ' — ' + m.unit + ' — ' + m.at + ' — ' + m.by, { size: 16, sa: 160, c: '6B6470' })];
     sheets.forEach(function (s) {
       body.push(P(s.name + ' (' + s.rows.length + ')', { b: true, size: 22, sb: 160, sa: 80 }));
       body.push(new D.Table({ visuallyRightToLeft: true, width: { size: 100, type: D.WidthType.PERCENTAGE },
@@ -3092,7 +3153,7 @@ function sheetsDOCX(title, sheets, name) {
         }) }));
     });
     var wide = sheets.some(function (s) { return s.head.length > 6; });
-    var doc = new D.Document({ sections: [{ properties: { page: { size: wide ? { orientation: D.PageOrientation.LANDSCAPE } : {}, margin: { top: 700, bottom: 700, left: 600, right: 600 } } }, children: body }] });
+    var doc = new D.Document(Object.assign(bm.props, { sections: [{ properties: { page: { size: wide ? { orientation: D.PageOrientation.LANDSCAPE } : {}, margin: { top: 1500, bottom: 1100, left: 600, right: 600, header: 280, footer: 300 } } }, headers: { default: bm.header }, footers: { default: bm.footer }, children: body }] }));
     return D.Packer.toBlob(doc);
   }).then(function (blob) { saveBlob(blob, name); toast('تم تنزيل ملف Word'); }).catch(function (e) { toast(e.message || 'تعذّر إنشاء ملف Word'); });
 }
@@ -3178,43 +3239,97 @@ var XL = (function () {
   }
   function x(s) { return String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function col(i) { var s = ''; i++; while (i) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; }
-  function sheetXml(s) {
+  /* every workbook carries the system's identity: the shield, company, system, the issuing department, who issued it and when,
+     a reference number, and the developer credit — on top of each sheet, in the printed footer and in the file's properties.
+     The table header sits on row 7, so uploads still find it (they look for the header within the first 15 rows). */
+  var TOP = 6;
+  function sheetXml(s, i, m) {
+    var R = m ? TOP : 0, nc = Math.max(s.head.length, 1), span = Math.max(nc, 6);
     var widths = s.head.map(function (h, i) { var w = String(h).length; s.rows.slice(0, 300).forEach(function (r) { w = Math.max(w, String(r[i] == null ? '' : r[i]).length); }); return Math.min(60, Math.max(8, w + 2)); });
+    while (widths.length < span) widths.push(12);
     var cell = function (v, ref, st) {
       if (v == null || v === '') return st ? '<c r="' + ref + '" s="' + st + '"/>' : '';
       if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '"' + (st ? ' s="' + st + '"' : '') + '><v>' + v + '</v></c>';
       return '<c r="' + ref + '" t="inlineStr"' + (st ? ' s="' + st + '"' : '') + '><is><t xml:space="preserve">' + x(v) + '</t></is></c>';
     };
-    var rows = [s.head].concat(s.rows).map(function (r, ri) { return '<row r="' + (ri + 1) + '">' + r.map(function (v, ci) { return cell(v, col(ci) + (ri + 1), ri === 0 ? 1 : 2); }).join('') + '</row>'; }).join('');
-    var last = col(Math.max(s.head.length, 1) - 1) + (s.rows.length + 1);
+    var band = function (r, v, st, ht) { var c = '<row r="' + r + '" ht="' + ht + '" customHeight="1">' + cell(v, 'A' + r, st); for (var k = 1; k < span; k++) c += '<c r="' + col(k) + r + '" s="' + st + '"/>'; return c + '</row>'; };
+    var top = m ? band(1, m.co, 3, 30) + band(2, m.sys, 4, 20) + band(3, m.title + (s.name && s.name !== m.title ? ' — ' + s.name : '') + ' (' + s.rows.length + ')', 5, 22) +
+      band(4, 'الجهة المصدرة: ' + m.unit + '   ·   أصدره: ' + m.by + '   ·   التاريخ: ' + m.at + ' (بغداد)   ·   المرجع: ' + m.ref, 6, 18) +
+      band(5, m.credit + '   ·   ' + m.creditEn + '   ·   إصدار النظام ' + m.ver, 6, 18) + band(6, '', 7, 5) : '';
+    var rows = [s.head].concat(s.rows).map(function (r, ri) { return '<row r="' + (ri + 1 + R) + '">' + r.map(function (v, ci) { return cell(v, col(ci) + (ri + 1 + R), ri === 0 ? 1 : 2); }).join('') + '</row>'; }).join('');
+    var last = col(nc - 1) + (s.rows.length + 1 + R);
+    var foot = m ? '<pageMargins left="0.4" right="0.4" top="0.6" bottom="0.7" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="' + (nc > 6 ? 'landscape' : 'portrait') + '" fitToWidth="1" fitToHeight="0"/>' +
+      '<headerFooter><oddHeader>' + x('&R&8' + m.co + ' — ' + m.unit + '&L&8' + m.ref) + '</oddHeader><oddFooter>' + x('&R&7' + m.credit + '&C&8صفحة &P من &N&L&7' + m.by + ' · ' + m.at) + '</oddFooter></headerFooter><drawing r:id="rId1"/>' : '';
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-      '<sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+      (m ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : '') +
+      '<sheetViews><sheetView rightToLeft="1" workbookViewId="0"' + (m ? ' showGridLines="0"' : '') + '><pane ySplit="' + (R + 1) + '" topLeftCell="A' + (R + 2) + '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
       '<cols>' + widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>' +
-      '<sheetData>' + rows + '</sheetData>' + (s.rows.length ? '<autoFilter ref="A1:' + last + '"/>' : '') + '</worksheet>';
+      '<sheetData>' + top + rows + '</sheetData>' + (s.rows.length ? '<autoFilter ref="A' + (R + 1) + ':' + last + '"/>' : '') +
+      (m ? '<mergeCells count="5">' + [1, 2, 3, 4, 5].map(function (r) { return '<mergeCell ref="A' + r + ':' + col(span - 1) + r + '"/>'; }).join('') + '</mergeCells>' : '') + foot + '</worksheet>';
   }
   function sheetName(n, used) { var b = String(n || 'Sheet').replace(/[\[\]:*?\/\\]/g, ' ').trim().slice(0, 28) || 'Sheet', s = b, i = 2; while (used[s.toLowerCase()]) s = b.slice(0, 25) + ' ' + i++; used[s.toLowerCase()] = 1; return s; }
-  function build(sheets) {
-    var used = {}, names = sheets.map(function (s) { return sheetName(s.name, used); });
+  function logoBytes() { var d = (window.LO_IMG && LO_IMG.shield) || '', b = atob(d.split(',')[1] || ''), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function drawingXml() {
+    /* the shield, about 0.6 inch tall, at the top corner of the banner (column A is on the right in an Arabic sheet) */
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>60000</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>30000</xdr:rowOff></xdr:from><xdr:ext cx="440000" cy="540000"/>' +
+      '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo" descr="شعار شركة الليث العبيدي"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
+      '<xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="440000" cy="540000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>';
+  }
+  function build(sheets, m) {
+    var used = {}, names = sheets.map(function (s) { return sheetName(s.name, used); }), R = m ? TOP : 0;
+    var REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', PKG = 'http://schemas.openxmlformats.org/package/2006/relationships';
     var files = [
-      { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
-        sheets.map(function (s, i) { return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join('') + '</Types>' },
-      { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
-      { name: 'xl/workbook.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>' +
+      { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+        (m ? '<Default Extension="png" ContentType="image/png"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>' : '') +
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+        sheets.map(function (s, i) { return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' + (m ? '<Override PartName="/xl/drawings/drawing' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : ''); }).join('') + '</Types>' },
+      { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="' + PKG + '"><Relationship Id="rId1" Type="' + REL + '/officeDocument" Target="xl/workbook.xml"/>' +
+        (m ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="' + REL + '/extended-properties" Target="docProps/app.xml"/>' : '') + '</Relationships>' },
+      { name: 'xl/workbook.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="' + REL + '"><bookViews><workbookView/></bookViews><sheets>' +
         names.map(function (n, i) { return '<sheet name="' + x(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets>' +
-        (function (dn) { return dn ? '<definedNames>' + dn + '</definedNames>' : ''; })(sheets.map(function (s, i) { return s.rows.length ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + x(names[i]).replace(/'/g, "''") + '\'!$A$1:$' + col(Math.max(s.head.length, 1) - 1) + '$' + (s.rows.length + 1) + '</definedName>' : ''; }).join('')) + '</workbook>' },
-      { name: 'xl/_rels/workbook.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        sheets.map(function (s, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') +
-        '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
-      { name: 'xl/styles.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>' +
-        '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF231D2B"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+        (function (dn) { return dn ? '<definedNames>' + dn + '</definedNames>' : ''; })(sheets.map(function (s, i) { return s.rows.length ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + x(names[i]).replace(/'/g, "''") + '\'!$A$' + (R + 1) + ':$' + col(Math.max(s.head.length, 1) - 1) + '$' + (s.rows.length + 1 + R) + '</definedName>' : ''; }).join('') +
+          (m ? sheets.map(function (s, i) { return '<definedName name="_xlnm.Print_Titles" localSheetId="' + i + '">\'' + x(names[i]).replace(/'/g, "''") + '\'!$' + (R + 1) + ':$' + (R + 1) + '</definedName>'; }).join('') : '')) + '</workbook>' },
+      { name: 'xl/_rels/workbook.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="' + PKG + '">' +
+        sheets.map(function (s, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="' + REL + '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') +
+        '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + REL + '/styles" Target="styles.xml"/></Relationships>' },
+      { name: 'xl/styles.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+        '<fonts count="6"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="15"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>' +
+        '<font><b/><sz val="11"/><color rgb="FF231D2B"/><name val="Arial"/></font><font><b/><sz val="13"/><color rgb="FFE15532"/><name val="Arial"/></font><font><sz val="9"/><color rgb="FF6B6470"/><name val="Arial"/></font></fonts>' +
+        '<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF231D2B"/><bgColor indexed="64"/></patternFill></fill>' +
+        '<fill><patternFill patternType="solid"><fgColor rgb="FFE15532"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF6F1EC"/><bgColor indexed="64"/></patternFill></fill></fills>' +
         '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD9D2CC"/></left><right style="thin"><color rgb="FFD9D2CC"/></right><top style="thin"><color rgb="FFD9D2CC"/></top><bottom style="thin"><color rgb="FFD9D2CC"/></bottom><diagonal/></border></borders>' +
-        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
         '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
-        '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' }
-    ].concat(sheets.map(function (s, i) { return { name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: sheetXml(s) }; }));
+        '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+        '<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+        '<xf numFmtId="0" fontId="3" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+        '<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+        '<xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+        '<xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' }
+    ].concat(sheets.map(function (s, i) { return { name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: sheetXml(s, i, m) }; }));
+    if (m) {
+      var logo = logoBytes();
+      files.push({ name: 'xl/media/logo.png', data: logo });
+      sheets.forEach(function (s, i) {
+        files.push({ name: 'xl/worksheets/_rels/sheet' + (i + 1) + '.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="' + PKG + '"><Relationship Id="rId1" Type="' + REL + '/drawing" Target="../drawings/drawing' + (i + 1) + '.xml"/></Relationships>' });
+        files.push({ name: 'xl/drawings/drawing' + (i + 1) + '.xml', data: drawingXml() });
+        files.push({ name: 'xl/drawings/_rels/drawing' + (i + 1) + '.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="' + PKG + '"><Relationship Id="rId1" Type="' + REL + '/image" Target="../media/logo.png"/></Relationships>' });
+      });
+      var iso = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+      files.push({ name: 'docProps/core.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+        '<dc:title>' + x(m.title) + '</dc:title><dc:subject>' + x(m.sys) + '</dc:subject><dc:creator>' + x(m.by + ' — ' + m.unit) + '</dc:creator><cp:keywords>' + x(m.ref) + '</cp:keywords>' +
+        '<dc:description>' + x(m.co + ' · ' + m.unit + ' · المرجع ' + m.ref + ' · ' + m.credit) + '</dc:description><cp:lastModifiedBy>' + x(m.by) + '</cp:lastModifiedBy>' +
+        '<dcterms:created xsi:type="dcterms:W3CDTF">' + iso + '</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">' + iso + '</dcterms:modified></cp:coreProperties>' });
+      files.push({ name: 'docProps/app.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>' + x(m.sysEn) + ' ' + x(m.ver) + '</Application><Company>' + x(m.co) + '</Company><Manager>' + x(m.unit) + '</Manager></Properties>' });
+    }
     return zip(files);
   }
-  function save(sheets, name) { saveBlob(build(sheets), name); }
+  function save(sheets, name, opt) {
+    opt = opt || {};
+    var m = opt.plain ? null : issueMeta(opt.title || (sheets[0] && sheets[0].name) || name.replace(/\.xlsx$/i, ''), 'xlsx', name);
+    saveBlob(build(sheets, m), name);
+  }
   /* read: .xlsx (zip of xml), or .csv */
   function inflate(u) {
     if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('المتصفح قديم ولا يقرأ ملفات Excel. حدّثه أو احفظ الملف بصيغة CSV.'));
@@ -4050,13 +4165,6 @@ function bindCoverage(box, id) {
   };
   Promise.all([loadOrg(), loadSigned(true)]).then(function (r) { items = r[1]; draw(); }).catch(function (e) { $('#' + id + 't', box).innerHTML = '<div class="empty">' + esc(e.message || 'تعذّر التحميل') + '</div>'; });
 }
-function openSigned(id) {
-  return api('signedGet', { id: id }).then(function (r) {
-    var d = r.data, mime = d.slice(5, d.indexOf(';')), bin = atob(d.split(',')[1]), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-    var url = URL.createObjectURL(new Blob([u], { type: mime })), w = window.open(url, '_blank'); if (!w) saveBlob(new Blob([u], { type: mime }), r.item.file || id);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-  }).catch(function (e) { toast(e.message); });
-}
 
 /* ---------------------------------------------------------------- dashboard sections (shown inside the dashboard, draggable like the rest) */
 var DASH = {
@@ -4407,6 +4515,7 @@ ICON.edit = 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4';
     '.ph-root{margin:0 auto 14px;max-width:420px;border:2px dashed var(--line2);border-radius:10px;padding:8px;text-align:center;color:var(--muted);font-size:12.5px;display:none}.ph-edit .ph-root{display:block}.ph-root.over{border-color:#E15532;color:#E15532}',
     '.m-compact .ph-c .nm,.m-compact .ph-c .e,.m-compact .ph-c .d{display:none}',
     '.ph-pick{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px}.ph-pick label{display:flex;gap:8px;align-items:center;padding:4px 6px;border-radius:6px;font-size:13px}.ph-pick small{color:var(--muted);margin-inline-start:auto}',
+    '.ph-brand{display:none}@media print{body.ph-print .ph-brand{display:block;width:auto;min-height:0;padding:0;margin:0 0 6px;box-shadow:none}body.ph-print .ph-brand .ft{margin-top:6px}}',
     '@media print{body.ph-print .top,body.ph-print .appbar,body.ph-print .fpanel,body.ph-print .vfoot,body.ph-print .ph-top,body.ph-print .ph-bar,body.ph-print .ph-kp,body.ph-print #phfoot{display:none!important}body.ph-print .ph-wrap{max-height:none;overflow:visible;border:0;background:none}body.ph-print .view{max-width:none;padding:0}body.ph-print .ph-can{position:static;padding:0}body.ph-print .ph-sz{width:auto!important;height:auto!important}}'
   ].join('\n');
   document.head.appendChild(st);
@@ -4569,10 +4678,12 @@ VIEWS.positions = function (v) {
   $('#phbuild').onclick = buildDraft; $('#phsave').onclick = save;
   $('#phxl').onclick = function () { index(); XL.save([{ name: 'هيكل المناصب', head: ['الرمز', 'المنصب', 'Title', 'القسم', 'يتبع', 'المقاعد', 'المشغول', 'للتوظيف', 'الشاغلون', 'ملاحظة'], rows: D.list.map(function (p) { var pr = byId[p.parent]; return [p.id, p.ar, p.en, deptName(p.dept), pr ? pr.ar || pr.en : '', p.count || 1, (p.emps || []).length, p.hire || 0, occ(p).join('، '), p.note || '']; }) }], 'L-O_Position_Chart_' + new Date().toISOString().slice(0, 10) + '.xlsx'); };
   $('#phpr').onclick = function () {
-    var c = $('#phc'); if (!c) { window.print(); return; } var w = c.offsetWidth, h = c.offsetHeight, land = w >= h, k = Math.min(1, (land ? 1060 : 730) / w, (land ? 725 : 1055) / h);
+    var c = $('#phc'); if (!c) { window.print(); return; } var w = c.offsetWidth, h = c.offsetHeight, land = w >= h, k = Math.min(1, (land ? 1060 : 730) / w, (land ? 600 : 930) / h);
     var pg = document.createElement('style'); pg.textContent = '@page{size:A4 ' + (land ? 'landscape' : 'portrait') + ';margin:8mm}'; document.head.appendChild(pg);
+    var hb = document.createElement('div'), fb = document.createElement('div'); hb.className = fb.className = 'paper ph-brand'; hb.innerHTML = letterhead('هيكل المناصب', ' · POSITION CHART', '<span class="num">' + nowBaghdad().slice(0, 10) + '</span>'); fb.innerHTML = paperFoot('هيكل المناصب'); issueLog(LAST_ISSUE.m, 'print');
+    document.body.insertBefore(hb, document.body.firstChild); document.body.appendChild(fb);
     document.body.classList.add('ph-print'); c.style.transform = 'none'; c.style.zoom = k;
-    var done = function () { window.removeEventListener('afterprint', done); pg.remove(); document.body.classList.remove('ph-print'); c.style.zoom = ''; draw(); };
+    var done = function () { window.removeEventListener('afterprint', done); pg.remove(); hb.remove(); fb.remove(); document.body.classList.remove('ph-print'); c.style.zoom = ''; draw(); };
     window.addEventListener('afterprint', done); setTimeout(function () { window.print(); }, 150);
   };
   window.addEventListener('beforeunload', function (e) { if ($('#phw') && dirty()) { e.preventDefault(); e.returnValue = ''; } });
