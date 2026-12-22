@@ -436,6 +436,13 @@ function syncDerived(ed) {
     if (String(e[5] || '') !== r5 || String(e[6] || '') !== r6) { ed.emps = ed.emps || {}; ed.emps[e[0]] = [e[0], e[1], e[2], e[3], e[4], r5, r6]; out.reports++; }
     if (pf.mgr !== m[1]) P[e[0]] = { ...pf, mgr: m[1] };
   }
+  /* the «org title» line follows the job: if it still names a different job's title (the one before a move), it takes the current one */
+  const titleOf = new Map(); for (const j of cur.jobs) for (const t of [j.en, j.ar]) if (t) titleOf.set(foldTitle(t), j.code);
+  for (const e of cur.emps) {
+    const pf = P[e[0]] || (cur.profiles || {})[e[0]]; if (!pf || !pf.title) continue; const was = titleOf.get(foldTitle(pf.title)), j = J[e[2]];
+    if (was && j && was !== e[2] && (j.en || j.ar)) { P[e[0]] = { ...pf, ...(P[e[0]] || {}), title: j.en || j.ar }; out.titles = (out.titles || 0) + 1; }
+  }
+  ed.profiles = P;
   const list = ed.positions && ed.positions.list;
   if (list && list.length) {
     const held = new Set();
