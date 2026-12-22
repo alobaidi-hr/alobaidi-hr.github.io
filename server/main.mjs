@@ -16,7 +16,7 @@ const PORT = Number(process.env.PORT || 8080);
 const SITE = path.resolve(process.env.SITE_DIR || new URL('./site', import.meta.url).pathname);
 const IMPORT_KEY = process.env.IMPORT_KEY || '';
 const IMPORT_ORIGINS = (process.env.IMPORT_ORIGINS || 'https://app.netlify.com').split(',').map((s) => s.trim()).filter(Boolean);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.css': 'text/css', '.mp4': 'video/mp4', '.jpg': 'image/jpeg' };
 const SECURITY = { 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' };
 const MAX_BODY = 12 * 1024 * 1024;
 

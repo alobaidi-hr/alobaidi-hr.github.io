@@ -443,19 +443,6 @@ function syncDerived(ed) {
     if (was && j && was !== e[2] && (j.en || j.ar)) { P[e[0]] = { ...pf, ...(P[e[0]] || {}), title: j.en || j.ar }; out.titles = (out.titles || 0) + 1; }
   }
   ed.profiles = P;
-  const list = ed.positions && ed.positions.list;
-  if (list && list.length) {
-    const held = new Set();
-    for (const p of list) {
-      const ids = (Array.isArray(p.emps) ? p.emps : p.emp ? [p.emp] : []).filter((id) => { const e = byId.get(id); return e && (!p.jd || e[2] === p.jd); });
-      if (ids.length !== (p.emps || []).length || p.emp) { out.positions++; } p.emps = ids; delete p.emp; ids.forEach((id) => held.add(id));
-    }
-    for (const e of cur.emps) {
-      if (held.has(e[0])) continue; const p = list.find((x) => x.jd && x.jd === e[2]); if (!p) continue;
-      p.emps.push(e[0]); p.count = Math.max(Number(p.count) || 0, p.emps.length); held.add(e[0]); out.positions++;
-    }
-    if (out.positions) { ed.positions.rev = (ed.positions.rev || 0) + 1; ed.positions.at = now(); }
-  }
   return out;
 }
 
@@ -1281,6 +1268,8 @@ const R = {
     const id = 'LB' + crypto.randomBytes(5).toString('hex').toUpperCase();
     const item = { id, title, desc: s(meta.desc, 600), cat: LIB_CATS.some((c) => c[0] === meta.cat) ? meta.cat : 'guide', file: s(meta.name, 160), mime, size, chunks, st: 'uploading', at: now(), by: u.name, email, order: Number(meta.order) || 0 };
     const th = String(meta.thumb || ''); if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(th) && th.length < 200000) item.thumb = th;
+    if (/^[a-z0-9-]{3,40}$/.test(String(meta.key || ''))) item.key = String(meta.key); /* a ready-made tutorial, so it is imported once */
+    if (meta.replace) { const old = (await getJSON('library', {}))[String(meta.replace)]; if (!old) err('not_found', 'المادة المراد استبدالها غير موجودة'); item.replace = old.id; }
     const idx = await getJSON('library', {}); idx[id] = item; await setJSON('library', idx); return { item, chunk: LIB_CHUNK };
   },
   async libChunk({ token, id, n, data }) {
@@ -1294,7 +1283,12 @@ const R = {
   async libCommit({ token, id }) {
     const { email, u } = await admin(token), idx = await getJSON('library', {}), it = idx[id]; if (!it) err('not_found', 'المادة غير موجودة');
     const { blobs } = await store().list({ prefix: 'libf/' + id + '/' }); if (blobs.length !== it.chunks) err('incomplete', 'لم تكتمل أجزاء الملف — أعد الرفع');
-    it.st = 'ready'; it.readyAt = now(); await setJSON('library', idx); await logVisit(email, u.name, 'lib-upload', id + ' ' + it.title.slice(0, 50)); return { item: it };
+    it.st = 'ready'; it.readyAt = now();
+    /* replacing a file keeps the item's place: title, description, section and order move to the new file */
+    const old = it.replace && idx[it.replace];
+    if (old) { Object.assign(it, { title: old.title, desc: old.desc, cat: old.cat, order: old.order, key: old.key || it.key }); for (let n = 0; n < old.chunks; n++) await store().delete('libf/' + old.id + '/' + n); delete idx[old.id]; }
+    delete it.replace;
+    await setJSON('library', idx); await logVisit(email, u.name, old ? 'lib-replace' : 'lib-upload', id + ' ' + it.title.slice(0, 50)); return { item: it };
   },
   async libGet({ token, id, n }) {
     const { email, u } = await auth(token), it = (await getJSON('library', {}))[id]; if (!it || (it.st !== 'ready' && u.role !== 'admin')) err('not_found', 'المادة غير موجودة');
@@ -1308,6 +1302,12 @@ const R = {
     if (meta.title != null) { const t = s(meta.title, 160); if (t.length < 3) err('invalid', 'اكتب عنواناً للمادة'); it.title = t; }
     if (meta.desc != null) it.desc = s(meta.desc, 600); if (LIB_CATS.some((c) => c[0] === meta.cat)) it.cat = meta.cat; if (meta.order != null) it.order = Number(meta.order) || 0;
     await setJSON('library', idx); await logVisit(email, u.name, 'lib-edit', id); return { item: it };
+  },
+  async libOrder({ token, ids }) {
+    const { email, u } = await admin(token), idx = await getJSON('library', {});
+    if (!Array.isArray(ids) || !ids.length) err('invalid', 'الترتيب غير صالح');
+    ids.map(String).forEach((id, i) => { if (idx[id]) idx[id].order = i + 1; });
+    await setJSON('library', idx); await logVisit(email, u.name, 'lib-order', ids.length + ''); return {};
   },
   async libDelete({ token, id, reason }) {
     const { email, u } = await admin(token); reason = needReason(reason); const idx = await getJSON('library', {}), it = idx[id]; if (!it) err('not_found', 'المادة غير موجودة');
@@ -1680,7 +1680,6 @@ const R = {
     const list = (P.list || []).map((x) => {
       const ids = (Array.isArray(x.emps) ? x.emps : x.emp ? [x.emp] : []).filter((id) => byId.has(id));
       const occ = ids.map((id) => { const e = byId.get(id), pf = SEED.profiles[id] || {}; return { id, name: e[1], empno: pf.empno || '', br: e[4] || e[3] || '' }; });
-      const jl = x.jd && JOBS[x.jd]; if (jl) { x = { ...x, ar: jl.ar || x.ar, en: jl.en || x.en, dept: jl.dept || x.dept }; }
       return { ...x, emps: ids, emp: undefined, count: Math.max(Number(x.count) || 0, ids.length, ids.length ? 0 : 1), hire: Number(x.hire) === Number(x.hire) && x.hire !== true ? Number(x.hire) || 0 : (x.hire ? 1 : 0), dotted: Array.isArray(x.dotted) ? x.dotted : [], occ };
     });
     return { list, rev: P.rev || 0, at: P.at || '', by: P.by || '', canEdit: u.role === 'admin' };
@@ -1776,46 +1775,6 @@ const R = {
       }
     }
     return { list, vacancies: vac, roots: list.filter((o) => !o.parent).length, merged: SEED.emps.length - groups.size };
-  },
-  /* ---------- view-only links to the position chart, for people without an account: the token is shown once and
-     only its sha256 is kept; 1–90 days; revoked or expired links answer exactly like an unknown one. ---------- */
-  async posShareList({ token }) {
-    await loadData(); await admin(token);
-    const ed = await getJSON('edits', {}), now0 = Date.now();
-    return { links: (ed.posShares || []).map((l) => ({ id: l.id, note: l.note, at: l.at, by: l.by, exp: l.exp, opens: l.opens || 0, last: l.last || '', state: l.revoked ? 'revoked' : Date.parse(l.exp) < now0 ? 'expired' : 'active' })) };
-  },
-  async posShareCreate({ token, days, note }) {
-    await loadData(); const { email, u } = await admin(token);
-    const d = Math.round(Number(days)); if (!(d >= 1 && d <= 90)) err('invalid', 'مدة الرابط من يوم إلى 90 يوماً');
-    const ed = await getJSON('edits', {}), tok = crypto.randomBytes(24).toString('base64url');
-    const l = { id: crypto.randomBytes(6).toString('hex'), hash: crypto.createHash('sha256').update(tok).digest('hex'), note: String(note || '').trim().slice(0, 120), at: now(), by: u.name, exp: new Date(Date.now() + d * 864e5).toISOString(), opens: 0 };
-    ed.posShares = [l, ...(ed.posShares || [])].slice(0, 100);
-    await setJSON('edits', ed);
-    await logVisit(email, u.name, 'pos-share', 'رابط اطلاع على هيكل المناصب لمدة ' + d + ' يوم' + (l.note ? ' — ' + l.note : ''));
-    return { id: l.id, token: tok, exp: l.exp };
-  },
-  async posShareRevoke({ token, id }) {
-    await loadData(); const { email, u } = await admin(token);
-    const ed = await getJSON('edits', {}), l = (ed.posShares || []).find((x) => x.id === id); if (!l) err('not_found', 'الرابط غير موجود');
-    l.revoked = now(); await setJSON('edits', ed);
-    await logVisit(email, u.name, 'pos-share-revoke', 'إلغاء رابط اطلاع على هيكل المناصب' + (l.note ? ' — ' + l.note : ''));
-    return { ok: true };
-  },
-  async posSharePublic({ share }) {
-    await loadData();
-    const tok = String(share || ''), hash = /^[A-Za-z0-9_-]{20,64}$/.test(tok) ? crypto.createHash('sha256').update(tok).digest('hex') : '';
-    const ed = await getJSON('edits', {}), l = hash && (ed.posShares || []).find((x) => x.hash === hash);
-    if (!l || l.revoked || Date.parse(l.exp) < Date.now()) err('not_found', 'الرابط غير صالح أو انتهت صلاحيته');
-    l.opens = (l.opens || 0) + 1; l.last = now(); await setJSON('edits', ed);
-    const byId = new Map(SEED.emps.map((e) => [e[0], e])), P = ed.positions || { list: [] }, used = new Set();
-    const list = (P.list || []).map((x) => {
-      const ids = (Array.isArray(x.emps) ? x.emps : x.emp ? [x.emp] : []).filter((id) => byId.has(id)); used.add(Number(x.dept) || 0);
-      const jl = x.jd && JOBS[x.jd]; if (jl) x = { ...x, ar: jl.ar || x.ar, en: jl.en || x.en, dept: jl.dept || x.dept };
-      return { id: x.id, ar: x.ar || '', en: x.en || '', jd: x.jd ? (erpCodeOf(x.jd) || x.jd) : '', dept: Number(x.dept) || 0, parent: x.parent || '', dotted: x.dotted || [], emps: ids.map((_, i) => 'h' + i),
-        count: Math.max(Number(x.count) || 0, ids.length, ids.length ? 0 : 1), hire: Number(x.hire) || 0, prio: x.prio || '', target: x.target || '', note: '', occ: ids.map((id) => ({ id: '', name: byId.get(id)[1], empno: '' })) };
-    });
-    const st = await settings();
-    return { list, at: P.at || '', exp: l.exp, depts: SEED.depts.filter((d) => used.has(d.no)).map((d) => ({ no: d.no, ar: d.ar, en: d.en })), settings: publicSettings(st) };
   },
   async notifList({ token }) {
     const { email } = await auth(token), l = ((await getJSON('notif', {}))[lower(email)] || []).slice(0, 150);

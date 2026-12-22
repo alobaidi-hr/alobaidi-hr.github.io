@@ -141,7 +141,6 @@ function boot() {
   if (window.LO_API) { S.token = 'local'; api('branding').then(function (r) { applyBranding(r.settings); }).catch(function () {}).then(loadAll); return; }
   if (!API) { renderLogin('لم يُضبط رابط الخادم بعد. أضف رابط Apps Script في الملف config.js.'); return; }
   var sm = (location.hash || '').match(/^#\/self\/([A-Za-z0-9_-]{6,40})/); if (sm) return renderSelfPublic(sm[1]);
-  var pm = (location.hash || '').match(/^#\/pos-shared\/([A-Za-z0-9_-]{20,64})/); if (pm) return renderPosShared(pm[1]);
   var am = (location.hash || '').match(/^#\/ack\/([A-Za-z0-9_-]{6,40})/); if (am) return renderAckPublic(am[1]);
   api('branding').then(function (r) { applyBranding(r.settings); }).catch(function () {}).then(function () {
     if (S.token) loadAll(); else renderLogin();
@@ -2442,62 +2441,125 @@ function libThumb(f) {
     : /^image\//.test(f.type) ? new Promise(function (res, rej) { var i = new Image(); i.onload = function () { res(shot(i, i.width, i.height)); }; i.onerror = rej; i.src = url; }) : Promise.resolve('');
   return p.then(done, function () { return done(''); });
 }
-function libUploadModal(done) {
+/* one upload path for everything the library takes in: a new item, a replacement file, a ready-made tutorial */
+function libSend(f, meta, onProgress) {
+  var CH = 3 * 1024 * 1024, chunks = Math.max(1, Math.ceil(f.size / CH)), item;
+  var send = function (n) {
+    if (n >= chunks) return api('libCommit', { id: item.id });
+    return fileData(f.slice(n * CH, Math.min(f.size, (n + 1) * CH))).then(function (d) { return api('libChunk', { id: item.id, n: n, data: String(d).slice(String(d).indexOf(',') + 1) }); })
+      .then(function () { if (onProgress) onProgress((n + 1) / chunks); return send(n + 1); });
+  };
+  return libThumb(f).then(function (th) { return api('libBegin', { meta: Object.assign({ name: f.name || meta.title, mime: f.type || meta.mime, size: f.size, chunks: chunks, thumb: th }, meta) }); })
+    .then(function (r) { item = r.item; return send(0); });
+}
+function libUploadModal(done, replace) {
   var cats = VIEWS.library.cats || [];
-  modal('<div class="mbox narrow"><div class="card"><div class="hd"><h2>إضافة مادة إلى المكتبة</h2></div><div class="bd stack">' +
+  modal('<div class="mbox narrow"><div class="card"><div class="hd"><h2>' + (replace ? 'استبدال ملف «' + esc(replace.title) + '»' : 'إضافة مادة إلى المكتبة') + '</h2></div><div class="bd stack">' +
     '<label class="f">الملف (PDF أو فيديو MP4 أو صورة · حتى 80MB)<input class="inp" id="luf" type="file" accept="application/pdf,video/mp4,video/webm,image/jpeg,image/png"></label>' +
-    '<label class="f">العنوان<input class="inp" id="lut" maxlength="160"></label>' +
-    '<label class="f">وصف قصير<textarea class="inp" id="lud" rows="2" maxlength="600"></textarea></label>' +
-    '<label class="f">التصنيف<select class="inp" id="luc">' + cats.map(function (c) { return '<option value="' + c[0] + '">' + esc(c[1]) + '</option>'; }).join('') + '</select></label>' +
-    '<div class="libbar" id="lubw" hidden><i id="lub"></i></div><div class="actions"><button class="btn pri" id="lus">' + ic('up') + 'رفع</button><button class="btn sec" data-close>إلغاء</button></div><div class="msg" id="lum"></div></div></div></div>');
-  $('#luf').onchange = function () { var f = this.files[0]; if (!f) return; if (!$('#lut').value) $('#lut').value = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '); $('#luc').value = /^video\//.test(f.type) ? 'video' : 'guide'; };
+    (replace ? '<p class="muted" style="margin:0;font-size:12.5px">يبقى العنوان والوصف والقسم والترتيب كما هي، ويُحذف الملف القديم.</p>' :
+      '<label class="f">العنوان<input class="inp" id="lut" maxlength="160"></label><label class="f">وصف قصير<textarea class="inp" id="lud" rows="2" maxlength="600"></textarea></label>' +
+      '<label class="f">القسم<select class="inp" id="luc">' + cats.map(function (c) { return '<option value="' + c[0] + '">' + esc(c[1]) + '</option>'; }).join('') + '</select></label>') +
+    '<div class="libbar" id="lubw" hidden><i id="lub"></i></div><div class="actions"><button class="btn pri" id="lus">' + ic('up') + (replace ? 'استبدال' : 'رفع') + '</button><button class="btn sec" data-close>إلغاء</button></div><div class="msg" id="lum"></div></div></div></div>');
+  $('#luf').onchange = function () { var f = this.files[0]; if (!f || replace) return; if (!$('#lut').value) $('#lut').value = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '); $('#luc').value = /^video\//.test(f.type) ? 'video' : 'guide'; };
   $('#lus').onclick = function () {
     var f = $('#luf').files[0], m = $('#lum'), btn = this; m.className = 'msg';
     if (!f) { m.className = 'msg err'; m.textContent = 'اختر ملفاً'; return; }
-    var CH = 3 * 1024 * 1024, chunks = Math.max(1, Math.ceil(f.size / CH)), item;
-    btn.disabled = true; $('#lubw').hidden = false;
-    var send = function (n) {
-      if (n >= chunks) return api('libCommit', { id: item.id });
-      return fileData(f.slice(n * CH, Math.min(f.size, (n + 1) * CH))).then(function (d) { return api('libChunk', { id: item.id, n: n, data: String(d).slice(String(d).indexOf(',') + 1) }); })
-        .then(function () { $('#lub').style.width = Math.round((n + 1) / chunks * 100) + '%'; m.textContent = 'رُفع ' + (n + 1) + ' من ' + chunks; return send(n + 1); });
-    };
-    m.textContent = 'يجهّز صورة المعاينة…';
-    libThumb(f).then(function (th) { return api('libBegin', { meta: { title: $('#lut').value, desc: $('#lud').value, cat: $('#luc').value, name: f.name, mime: f.type, size: f.size, chunks: chunks, thumb: th } }); })
-      .then(function (r) { item = r.item; return send(0); })
-      .then(function () { closeModal(); toast('أُضيفت المادة إلى المكتبة'); done(); })
+    btn.disabled = true; $('#lubw').hidden = false; m.textContent = 'يجهّز صورة المعاينة…';
+    var meta = replace ? { title: replace.title, cat: replace.cat, replace: replace.id } : { title: $('#lut').value, desc: $('#lud').value, cat: $('#luc').value };
+    libSend(f, meta, function (x) { $('#lub').style.width = Math.round(x * 100) + '%'; m.textContent = 'رُفع ' + Math.round(x * 100) + '%'; })
+      .then(function () { closeModal(); toast(replace ? 'استُبدل الملف' : 'أُضيفت المادة إلى المكتبة'); done(); })
       .catch(function (e) { btn.disabled = false; m.className = 'msg err'; m.textContent = e.message; });
   };
 }
+/* the videos as one course: in order, each one marked once watched (per person, in this browser), the next plays on its own */
+var LIBSEEN = function () { return LS.get('lib-seen-' + ((S.user && S.user.email) || ''), {}) || {}; };
+function libCourse(vids, start) {
+  var i = Math.max(0, start || 0);
+  modal('<div class="mbox wide"><div class="mtool"><b>دورة استخدام النظام</b><span class="grow"></span><button class="btn sec sm" data-close>إغلاق ✕</button></div><div class="libcourse"><div class="lcv"><div id="lcp"></div><div class="lcn"><button class="btn sec sm" id="lcprev">‹ السابق</button><b id="lct"></b><button class="btn pri sm" id="lcnext">التالي ›</button></div><p class="muted" id="lcd" style="margin:6px 0 0;font-size:13px"></p></div><ol class="lcl" id="lcl"></ol></div></div>');
+  var list = function () { var seen = LIBSEEN(); $('#lcl').innerHTML = vids.map(function (x, k) { return '<li class="' + (k === i ? 'on' : '') + '" data-k="' + k + '"><span class="n">' + (seen[x.id] ? '✓' : k + 1) + '</span><span>' + esc(x.title) + '</span></li>'; }).join(''); };
+  var play = function (k) {
+    i = k; var x = vids[i]; list(); $('#lct').textContent = (i + 1) + ' / ' + vids.length + ' — ' + x.title; $('#lcd').textContent = x.desc || '';
+    $('#lcprev').disabled = i === 0; $('#lcnext').disabled = i === vids.length - 1;
+    $('#lcp').innerHTML = '<div class="loading" style="min-height:300px"><div class="spin"></div></div>';
+    libFetch(x).then(function (url) { if (vids[i] !== x || !$('#lcp')) return; $('#lcp').innerHTML = '<video src="' + url + '" controls autoplay playsinline style="width:100%;max-height:64vh;border-radius:8px;background:#000"></video>';
+      var v = $('#lcp video'); v.onended = function () { var s = LIBSEEN(); s[x.id] = 1; LS.set('lib-seen-' + S.user.email, s); list(); if (i < vids.length - 1) play(i + 1); };
+    }).catch(function (e) { $('#lcp').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  };
+  $('#lcl').onclick = function (e) { var li = e.target.closest('[data-k]'); if (li) play(+li.dataset.k); };
+  $('#lcprev').onclick = function () { if (i > 0) play(i - 1); }; $('#lcnext').onclick = function () { if (i < vids.length - 1) play(i + 1); };
+  play(i);
+}
+(function () { var st = document.createElement('style'); st.textContent = [
+  '.libcourse{display:grid;grid-template-columns:1fr 280px;gap:14px;padding:14px;margin-top:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px}.lcn{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}',
+  '.lcl{list-style:none;margin:0;padding:0;max-height:70vh;overflow:auto;display:flex;flex-direction:column;gap:4px}.lcl li{display:flex;gap:8px;align-items:center;padding:8px;border-radius:8px;cursor:pointer;font-size:13px;border:1px solid var(--line)}.lcl li.on{border-color:var(--accent);background:var(--surface2)}.lcl .n{min-width:24px;height:24px;border-radius:99px;display:grid;place-items:center;background:var(--surface2);font:700 12px var(--f-num)}',
+  '.libhero{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-inline-start:4px solid var(--accent);border-radius:12px;padding:14px 16px;margin:12px 0}.libhero .pb{flex:1;min-width:180px;height:8px;border-radius:99px;background:var(--surface2);overflow:hidden}.libhero .pb i{display:block;height:100%;background:var(--accent)}',
+  '.libc .no{position:absolute;top:8px;inset-inline-start:8px;background:rgba(0,0,0,.7);color:#fff;border-radius:99px;font:700 12px var(--f-num);padding:2px 9px}.libc .sn{position:absolute;top:8px;inset-inline-end:8px;background:#2f855a;color:#fff;border-radius:99px;font-size:11px;padding:2px 8px}.libc .lt{position:relative}',
+  '.libord .libc{cursor:grab}.libord .libc.over{outline:3px dashed var(--accent)}.libord .libc.drag{opacity:.4}',
+  '@media (max-width:760px){.libcourse{grid-template-columns:1fr}}'].join('\n'); document.head.appendChild(st); })();
 VIEWS.library = function (v) {
-  var list = [], q = '';
-  v.innerHTML = head('المكتبة التعليمية', 'أدلة الاستخدام والعروض والفيديوهات التعليمية لنظام الموارد البشرية — متاحة لكل المستخدمين للعرض والتنزيل', '',
-    (isAdmin() ? '<button class="btn pri" id="lba">' + ic('plus') + 'إضافة مادة</button>' : '')) +
-    '<input class="inp" id="lbq" type="search" placeholder="بحث في المكتبة" style="max-width:320px"><div id="lbl"><div class="loading" style="min-height:20vh"><div class="spin"></div></div></div>';
+  var list = [], q = '', ord = false, ADM = isAdmin();
+  v.innerHTML = head('المكتبة التعليمية', 'أدلة الاستخدام وفيديوهات الشرح لنظام الموارد البشرية — شاهد الدورة بالترتيب أو افتح أي مادة',
+    (ADM ? '<button class="btn sec" id="lbo">ترتيب</button><span id="lbimp"></span><button class="btn pri" id="lba">' + ic('plus') + 'إضافة مادة</button>' : '')) +
+    '<input class="inp" id="lbq" type="search" placeholder="بحث في المكتبة" style="max-width:320px"><div id="lbh"></div><div id="lbl"><div class="loading" style="min-height:20vh"><div class="spin"></div></div></div>';
+  var vids = function () { return list.filter(function (x) { return /^video\//.test(x.mime) && x.st === 'ready'; }); };
   var draw = function () {
-    var cats = VIEWS.library.cats || [], l = list.filter(function (x) { return !q || (x.title + ' ' + (x.desc || '')).toLowerCase().indexOf(q) >= 0; });
+    var cats = VIEWS.library.cats || [], seen = LIBSEEN(), l = list.filter(function (x) { return !q || (x.title + ' ' + (x.desc || '')).toLowerCase().indexOf(q) >= 0; }), vs = vids();
+    var done = vs.filter(function (x) { return seen[x.id]; }).length, nextI = Math.max(0, vs.findIndex(function (x) { return !seen[x.id]; }));
+    $('#lbh').innerHTML = vs.length ? '<div class="libhero"><div><b style="font:700 16px var(--f-head)">دورة استخدام النظام</b><div class="muted" style="font-size:12.5px">' + vs.length + ' فيديو بالترتيب — شاهدت ' + done + '</div></div><div class="pb"><i style="width:' + Math.round(done / vs.length * 100) + '%"></i></div><button class="btn pri" id="lbc">' + (done ? (done === vs.length ? 'أعد المشاهدة' : 'أكمل الدورة') : 'ابدأ الدورة') + '</button></div>' : '';
+    if ($('#lbc')) $('#lbc').onclick = function () { libCourse(vs, done === vs.length ? 0 : nextI); };
     if (!l.length) { $('#lbl').innerHTML = '<div class="empty">' + (list.length ? 'لا نتائج' : 'المكتبة فارغة بعد') + '</div>'; return; }
-    $('#lbl').innerHTML = cats.map(function (c) {
+    $('#lbl').classList.toggle('libord', ord);
+    $('#lbl').innerHTML = (ord ? '<div class="note" style="margin-bottom:10px">اسحب البطاقات لترتيبها داخل كل قسم، ثم اضغط «حفظ الترتيب».</div>' : '') + cats.map(function (c) {
       var g = l.filter(function (x) { return x.cat === c[0]; }); if (!g.length) return '';
-      return '<div class="libsec">' + esc(c[1]) + '<span class="n">' + g.length + '</span></div><div class="libgrid">' + g.map(function (x) {
+      return '<div class="libsec">' + esc(c[1]) + '<span class="n">' + g.length + '</span></div><div class="libgrid" data-cat="' + c[0] + '">' + g.map(function (x, k) {
         var vid = /^video\//.test(x.mime);
-        return '<div class="libc" role="button" tabindex="0" data-lo="' + esc(x.id) + '"><div class="lt' + (vid ? ' v' : '') + (x.thumb ? ' th' : '') + '"' + (x.thumb ? ' style="background-image:url(' + x.thumb + ')"' : '') + '><span class="li">' + ic(vid ? 'play' : 'pdf') + '</span></div><div class="lb"><b>' + esc(x.title) + '</b>' + (x.desc ? '<div class="d">' + esc(x.desc) + '</div>' : '') +
-          '<div class="lf"><span class="pill ' + (vid ? 'r1' : 'r3') + '">' + (vid ? 'فيديو' : x.mime === 'application/pdf' ? 'PDF' : 'صورة') + '</span><span class="num">' + libSize(x.size) + '</span>' + (x.st !== 'ready' ? '<span class="pill r0">رفع غير مكتمل</span>' : '') + '<span class="grow"></span>' +
-          (isAdmin() ? '<button class="btn sec sm" data-le="' + esc(x.id) + '">تعديل</button><button class="btn danger sm" data-ld="' + esc(x.id) + '">حذف</button>' : '') + '</div></div></div>';
+        return '<div class="libc" role="button" tabindex="0" data-lo="' + esc(x.id) + '"' + (ord ? ' draggable="true"' : '') + '><div class="lt' + (vid ? ' v' : '') + (x.thumb ? ' th' : '') + '"' + (x.thumb ? ' style="background-image:url(' + x.thumb + ')"' : '') + '><span class="no">' + (k + 1) + '</span>' + (seen[x.id] ? '<span class="sn">✓ شوهد</span>' : '') + '</div>' +
+          '<div class="lb"><b>' + esc(x.title) + '</b>' + (x.desc ? '<div class="muted" style="font-size:12px">' + esc(x.desc) + '</div>' : '') + '<div class="lf"><span class="pill ' + (vid ? 'r1' : 'r3') + '">' + (vid ? 'فيديو' : x.mime === 'application/pdf' ? 'PDF' : 'صورة') + '</span><span class="num">' + libSize(x.size) + '</span>' + (x.st !== 'ready' ? '<span class="pill r2">لم يكتمل الرفع</span>' : '') +
+          (ADM && !ord ? '<button class="btn sec sm" data-le="' + esc(x.id) + '">تعديل</button><button class="btn sec sm" data-lr="' + esc(x.id) + '">استبدال الملف</button><button class="btn danger sm" data-ld="' + esc(x.id) + '">حذف</button>' : '') + '</div></div></div>';
       }).join('') + '</div>';
     }).join('');
+    if (ord) bindOrd();
   };
-  var load = function () { return api('libList').then(function (r) { list = r.items; VIEWS.library.cats = r.cats; draw(); }).catch(function (e) { $('#lbl').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }); };
+  var bindOrd = function () {
+    var drag = null;
+    $$('#lbl .libc').forEach(function (c) {
+      c.addEventListener('dragstart', function (e) { drag = c; c.classList.add('drag'); try { e.dataTransfer.setData('text/plain', c.dataset.lo); } catch (x) {} });
+      c.addEventListener('dragend', function () { c.classList.remove('drag'); $$('#lbl .over').forEach(function (o) { o.classList.remove('over'); }); });
+      c.addEventListener('dragover', function (e) { if (drag && drag !== c && drag.parentNode === c.parentNode) { e.preventDefault(); c.classList.add('over'); } });
+      c.addEventListener('dragleave', function () { c.classList.remove('over'); });
+      c.addEventListener('drop', function (e) { e.preventDefault(); c.classList.remove('over'); if (!drag || drag === c || drag.parentNode !== c.parentNode) return; var kids = Array.prototype.slice.call(c.parentNode.children); if (kids.indexOf(drag) < kids.indexOf(c)) c.after(drag); else c.before(drag); Array.prototype.slice.call(c.parentNode.children).forEach(function (x, k) { x.querySelector('.no').textContent = k + 1; }); });
+    });
+  };
+  var find = function (id) { return list.filter(function (x) { return x.id === id; })[0]; };
+  var load = function () { return api('libList').then(function (r) { list = r.items; VIEWS.library.cats = r.cats; draw(); if (S.user.owner) tutorials(); }).catch(function (e) { $('#lbl').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }); };
+  /* ready-made tutorial videos shipped with the system: the owner adds the ones the library does not have yet */
+  var tutorials = function () {
+    fetch('tutorials/manifest.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : []; }).then(function (man) {
+      var have = {}; list.forEach(function (x) { if (x.key) have[x.key] = x; }); var miss = man.filter(function (m) { return !have[m.key]; }); var base = 0; list.forEach(function (x) { if (!x.key && (x.order || 0) > base) base = x.order || 0; });
+      var box = $('#lbimp'); if (!box) return; box.innerHTML = miss.length ? '<button class="btn sec" id="lbti">' + ic('dl') + 'إضافة فيديوات الشرح الجاهزة (' + miss.length + ')</button>' : '';
+      if ($('#lbti')) $('#lbti').onclick = function () { var b = this; b.disabled = true; var k = 0;
+        var next = function () { if (k >= miss.length) { toast('أُضيفت فيديوات الشرح'); return load(); } var m = miss[k++]; b.textContent = 'يضيف ' + k + ' من ' + miss.length + '…';
+          return fetch('tutorials/' + m.file).then(function (r) { if (!r.ok) throw new Error('تعذّر تحميل ' + m.file); return r.blob(); }).then(function (bl) { var f = new File([bl], m.file, { type: 'video/mp4' }); return libSend(f, { title: m.title, desc: m.desc, cat: m.cat || 'video', key: m.key, order: base + man.indexOf(m) + 1 }); }).then(next); };
+        next().catch(function (e) { b.disabled = false; toast(e.message); }); };
+    }).catch(function () {});
+  };
   $('#lbq').oninput = function () { q = this.value.trim().toLowerCase(); draw(); };
   if ($('#lba')) $('#lba').onclick = function () { libUploadModal(load); };
+  if ($('#lbo')) $('#lbo').onclick = function () {
+    if (!ord) { ord = true; this.textContent = 'حفظ الترتيب'; this.classList.replace('sec', 'pri'); draw(); return; }
+    var ids = $$('#lbl .libc').map(function (c) { return c.dataset.lo; }), b = this; b.disabled = true;
+    api('libOrder', { ids: ids }).then(function () { ord = false; b.disabled = false; b.textContent = 'ترتيب'; b.classList.replace('pri', 'sec'); toast('حُفظ الترتيب'); load(); }).catch(function (e) { b.disabled = false; toast(e.message); });
+  };
   var act = function (e) {
-    var d = e.target.closest('[data-ld]'), ed = e.target.closest('[data-le]'), o = e.target.closest('[data-lo]');
-    var find = function (id) { return list.filter(function (x) { return x.id === id; })[0]; };
-    if (d) { e.stopPropagation(); reasonModal('حذف المادة', 'تُحذف المادة من المكتبة لكل المستخدمين.', 'السبب (إلزامي)', 'حذف', true).then(function (t) { if (t) api('libDelete', { id: d.dataset.ld, reason: t }).then(function () { toast('حُذفت'); load(); }).catch(function (er) { toast(er.message); }); }); return; }
+    if (ord) return;
+    var d = e.target.closest('[data-ld]'), ed = e.target.closest('[data-le]'), rp = e.target.closest('[data-lr]'), o = e.target.closest('[data-lo]');
+    if (rp) { e.stopPropagation(); libUploadModal(load, find(rp.dataset.lr)); return; }
+    if (d) { e.stopPropagation(); reasonModal('حذف المادة', 'تُحذف المادة من المكتبة لكل المستخدمين.', 'السبب (إلزامي)', 'حذف', true).then(function (t) { if (t) api('libDelete', { id: d.dataset.ld, reason: t }).then(function () { toast('حُذفت المادة'); load(); }).catch(function (x) { toast(x.message); }); }); return; }
     if (ed) { e.stopPropagation(); var it = find(ed.dataset.le), cats = VIEWS.library.cats || [];
-      modal('<div class="mbox narrow"><div class="card"><div class="hd"><h2>تعديل المادة</h2></div><div class="bd stack"><label class="f">العنوان<input class="inp" id="let" maxlength="160" value="' + esc(it.title) + '"></label><label class="f">وصف قصير<textarea class="inp" id="led" rows="2" maxlength="600">' + esc(it.desc || '') + '</textarea></label><label class="f">التصنيف<select class="inp" id="lec">' + cats.map(function (c) { return '<option value="' + c[0] + '"' + (c[0] === it.cat ? ' selected' : '') + '>' + esc(c[1]) + '</option>'; }).join('') + '</select></label><label class="f">الترتيب (الأصغر أولاً)<input class="inp num" id="leo" type="number" value="' + (it.order || 0) + '"></label><div class="actions"><button class="btn pri" id="les">حفظ</button><button class="btn sec" data-close>إلغاء</button></div><div class="msg" id="lem"></div></div></div></div>');
-      $('#les').onclick = function () { api('libEdit', { id: it.id, meta: { title: $('#let').value, desc: $('#led').value, cat: $('#lec').value, order: $('#leo').value } }).then(function () { closeModal(); toast('حُفظ'); load(); }).catch(function (er) { $('#lem').className = 'msg err'; $('#lem').textContent = er.message; }); };
+      modal('<div class="mbox narrow"><div class="card"><div class="hd"><h2>تعديل المادة</h2></div><div class="bd stack"><label class="f">العنوان<input class="inp" id="let" maxlength="160" value="' + esc(it.title) + '"></label><label class="f">الوصف<textarea class="inp" id="led" rows="3" maxlength="600">' + esc(it.desc || '') + '</textarea></label><label class="f">القسم<select class="inp" id="lec">' + cats.map(function (c) { return '<option value="' + c[0] + '"' + (c[0] === it.cat ? ' selected' : '') + '>' + esc(c[1]) + '</option>'; }).join('') + '</select></label><div class="actions"><button class="btn pri" id="les">حفظ</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
+      $('#les').onclick = function () { api('libEdit', { id: it.id, meta: { title: $('#let').value, desc: $('#led').value, cat: $('#lec').value } }).then(function () { closeModal(); toast('حُفظت المادة'); load(); }).catch(function (x) { toast(x.message); }); };
       return; }
-    if (o) { var x = find(o.dataset.lo); if (x && x.st === 'ready') libOpen(x); else if (x) toast('رفع هذه المادة لم يكتمل — احذفها وأعد الرفع'); }
+    if (o) { var x = find(o.dataset.lo); if (!x) return; if (x.st !== 'ready') { toast('رفع هذه المادة لم يكتمل — احذفها وأعد الرفع'); return; } var vs = vids(), k = vs.indexOf(x); if (k >= 0) libCourse(vs, k); else libOpen(x); }
   };
   $('#lbl').onclick = act;
   $('#lbl').onkeydown = function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-lo]')) { e.preventDefault(); act(e); } };
@@ -2817,9 +2879,10 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '4.9.1';
+var APP_VERSION = '5.0.0';
 /* what changed in each release, newest first — the version badge opens it, for the system owner only */
 var RELEASES = [
+  ['5.0.0', '2026-12-22', ['المكتبة التعليمية: دورة فيديو بالترتيب مع علامة «شوهد» والتشغيل التلقائي للتالي، ترتيب المواد بالسحب، استبدال ملف المادة، وفيديوات شرح جاهزة للتحديثات الجديدة', 'هيكل المناصب صار هيكلاً هرمياً تخطّطه بنفسك: وضع التخطيط، سحب وإفلات لنقل المناصب، إضافة وتعديل وحذف، تراجع وإلغاء، ولا يُحفظ شيء حتى تضغط «حفظ»', 'أُلغيت تحديثات الهيكل السابقة: ورقة الـ ERP، الارتباط المنقّط، رابط الاطلاع، وتحديث المناصب تلقائياً من الأوصاف']],
   ['4.9.1', '2026-12-22', ['«المنصب في الهيكل» يتبع الوصف الوظيفي: إذا بقي فيه مسمى وظيفة سابقة بعد النقل يأخذ مسمى الوظيفة الحالية']],
   ['4.9.0', '2026-12-20', ['سجل الإصدارات: شارة الإصدار في أسفل الشاشة تفتح ما تغيّر في كل إصدار، ولا يراها إلا مالك النظام']],
   ['4.8.1', '2026-12-20', ['الأوصاف الموقّعة المرفوعة بلا نوع صارت تُحسب في الداش بورد (80 من 149 بدل 41)', 'الرفع الجديد بلا استمارة تقييم يُسجَّل «وصف وظيفي»', 'الداش بورد يقرأ العدد الحالي في كل مرة']],
@@ -4306,403 +4369,217 @@ document.addEventListener('click', function (e) {
 }, true);
 
 ICON.edit = 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4';
-/* ================================================================ 4.5: «هيكل المناصب» — the position chart, in the ERP chart's sheet */
+/* ================================================================ 5.0: «هيكل المناصب» — a hierarchical chart you plan by hand */
 (function () {
   var st = document.createElement('style');
   st.textContent = [
-    '.pz-top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}.pz-top h1{margin:0;font-family:var(--f-head);font-size:24px}',
-    '.pz-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:12px}',
-    '.pz-k{background:var(--surface);border:1px solid var(--line);border-inline-start:3px solid #E15532;border-radius:10px;padding:10px 14px;display:flex;flex-direction:column;gap:2px;cursor:pointer;text-align:start;font:inherit;color:var(--ink)}',
-    '.pz-k[aria-pressed="true"]{outline:2px solid #E15532;outline-offset:-1px}.pz-k .v{font:700 24px var(--f-num)}.pz-k .l{font-size:12.5px;color:var(--muted)}',
-    '.pz-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:12px}',
-    '.pz-bar .f{min-width:140px;flex:0 1 190px;font-size:12px}.pz-bar .inp{height:34px;padding-block:4px}.pz-bar .grow{flex:1}',
-    '.pz-wrap{position:relative;background:#e9e4df;border:1px solid var(--line);border-radius:12px;overflow:auto;min-height:420px;max-height:calc(100vh - 220px)}',
-    '.pz-wrap:fullscreen{max-height:none;border-radius:0;background:#e9e4df}.pz-wrap:-webkit-full-screen{max-height:none}',
-    '.pz-float{position:sticky;top:10px;z-index:5;display:flex;justify-content:flex-end;gap:6px;padding:10px 10px 0;pointer-events:none;height:0}',
-    '.pz-float>*{pointer-events:auto}.pz-tools{display:flex;gap:2px;background:#fff;border:1px solid #e6dfda;border-radius:10px;padding:3px;box-shadow:0 4px 14px rgba(0,0,0,.1);height:max-content}',
-    '.pz-tools button{min-width:32px;height:30px;border:0;background:none;border-radius:7px;cursor:pointer;color:#1d1b1f;font:600 14px var(--f-num);padding:0 8px}.pz-tools button:hover{background:#f4efeb}',
-    '.pz-sz{position:relative;margin:0 auto;overflow:hidden}.pz-sz>.pz-canvas{position:absolute;top:0;left:0;width:max-content;padding:24px;transform-origin:top left}.pz-canvas.full{padding:24px}',
-    '.pz-dlg{position:absolute;top:52px;inset-inline-end:10px;z-index:6;width:300px;background:#fff;color:#1d1b1f;border:1px solid #e6dfda;border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.2);padding:14px;display:grid;gap:10px;font-size:12.5px}',
-    '.pz-dlg select{width:100%}.pz-dlg label{display:grid;grid-template-columns:1fr 120px 40px;align-items:center;gap:8px}.pz-dlg output{font:600 12px var(--f-num);text-align:end}.pz-dlg .ck{grid-template-columns:auto 1fr}',
-    /* the sheet: as the ERP's chart */
-    '.org-sheet{background:#fff;color:#1d1b1f;border-radius:6px;box-shadow:0 8px 30px rgba(29,27,31,.12);width:max-content;min-width:100%;margin:0 auto;overflow:hidden}',
-    '.os-head{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:14px 24px;background:#1d1b1f;color:#fff;border-bottom:4px solid #e15532;direction:ltr}',
-    '.os-brand{display:flex;align-items:center;gap:12px}.os-brand img{height:54px;width:auto}.os-brand strong{display:block;font-size:16px;font-weight:700;letter-spacing:2px}.os-brand small{display:block;color:#e15532;font-weight:600;letter-spacing:2px;font-size:11px}',
-    '.os-title{text-align:center}.os-title strong{display:block;font-size:20px;font-weight:700;line-height:1.3;font-family:var(--f-head)}.os-title small{display:block;font-size:12px;letter-spacing:2px;opacity:.75}',
-    '.os-stats{display:flex;flex-direction:row-reverse;gap:16px;margin:0}.os-stats div{border-inline-start:2px solid #e15532;padding-inline-start:10px;text-align:start}.os-stats dt{font-size:11.5px;opacity:.75}.os-stats dd{margin:0;font:700 20px var(--f-num);color:#fff}',
-    '.os-body{position:relative;padding:28px 24px 22px;background:#faf7f5}',
-    '.os-wm{position:absolute;inset:0;background-position:center 46%;background-size:min(46%,520px);background-repeat:no-repeat;opacity:.07;pointer-events:none}',
-    '.os-legend{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 14px;padding:10px 24px;border-top:1px solid #e5e5ea;background:#fff;font-size:12.5px;color:#1d1b1f}',
-    '.os-legend>span{display:inline-flex;align-items:center;gap:6px}.os-legend i{width:12px;height:12px;border-radius:3px;display:inline-block}.os-legend .sep{width:1px;height:14px;background:#d0d0d8}',
-    '.os-legend .ln{width:26px;height:0;border-top:2px solid #1d1b1f}.os-legend .ln.d{border-top:2px dashed #e15532}',
-    '.os-foot{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px 24px;padding:12px 24px 0;background:#fff;border-top:1px solid #e5e5ea;direction:ltr;color:#1d1b1f}',
-    '.os-foot>div{display:grid;gap:1px;font-size:12px}.os-foot small{color:#6b6670;font-size:11px;font-weight:500}.os-foot strong{font-size:13px}.os-ref{text-align:center}.os-ref strong{color:#e15532;letter-spacing:.6px;font-family:var(--f-num)}.os-foot>div:nth-child(3){text-align:end}',
-    '.os-bar{grid-column:1/-1;display:flex!important;justify-content:space-between;margin:8px -24px 0;padding:7px 24px;background:#1d1b1f;color:#fff;font-size:11.5px;letter-spacing:1px;border-top:3px solid #e15532;font-weight:600}',
-    /* the tree (left-to-right geometry, right-to-left text), from the ERP */
-    '.pz-tree{width:max-content;min-width:100%;margin:0 auto;direction:ltr;text-align:center;position:relative}',
-    '.pz-tree ul,.pz-tree li{margin:0;padding:0;list-style:none}',
-    '.pz-tree ul{position:relative;display:flex;justify-content:center;padding-top:var(--gy,24px);flex-wrap:nowrap}',
-    '.pz-tree li{position:relative;display:flex;flex-direction:column;align-items:center;padding:var(--gy,24px) var(--gx,8px) 0}',
-    '.pz-tree li::before,.pz-tree li::after{content:"";position:absolute;top:0;right:50%;width:50%;height:var(--gy,24px);border-top:2px solid #1d1b1f}',
-    '.pz-tree li::after{right:auto;left:50%;border-left:2px solid #1d1b1f}',
-    '.pz-tree li:only-child::before,.pz-tree li:only-child::after{display:none}.pz-tree li:only-child{padding-top:0}',
-    '.pz-tree li:first-child::before,.pz-tree li:last-child::after{border:0 none}',
-    '.pz-tree li:last-child::before{border-right:2px solid #1d1b1f;border-radius:0 7px 0 0}.pz-tree li:first-child::after{border-radius:7px 0 0 0}',
-    '.pz-tree ul ul::before{content:"";position:absolute;top:0;left:50%;height:var(--gy,24px);border-left:2px solid #1d1b1f}',
-    '.pz-tree>ul{padding-top:0}.pz-tree>ul>li{padding-top:0}.pz-tree>ul>li::before,.pz-tree>ul>li::after{display:none}',
-    '.pz-tree>ul>li+li{margin-inline-start:24px}',
-    '.pz-stackli{padding-top:var(--gy,24px)!important}.pz-stackli::before,.pz-stackli::after{display:none!important}',
-    '.pz-stackli>.pz-stem{display:block;position:absolute;top:0;left:50%;height:var(--gy,24px);border-left:2px solid #1d1b1f}',
-    '.pz-stack{display:flex;flex-direction:column;gap:8px;padding:8px;border:1px solid #e6dfda;border-radius:8px;background:rgba(29,27,31,.04);direction:rtl}',
-    '.pz-sgrid{display:grid;grid-template-columns:repeat(var(--cols,1),var(--cw,196px));gap:8px}.pz-stack>header{display:flex;justify-content:space-between;gap:8px;padding:2px 4px 2px;color:#6b6670;font-size:11.5px}',
-    /* the card */
-    '.pz-node{position:relative;display:flex;flex-direction:column;align-items:center}',
-    '.pz-c{width:var(--cw,196px);display:grid;gap:2px;padding:9px 10px 8px;border:1px solid #e6dfda;border-top:4px solid var(--dc,#8a94a6);border-radius:7px;background:#fff;color:#1d1b1f;box-shadow:0 1px 3px rgba(29,27,31,.08);direction:rtl;text-align:center;font-size:var(--fs,13px);position:relative;transition:box-shadow .15s,opacity .2s}',
-    '.pz-c:hover{box-shadow:0 8px 22px rgba(29,27,31,.16)}',
-    '.pz-c .tt{font-weight:700;font-size:1.04em;line-height:1.35;font-family:var(--f-head)}.pz-c .te{font-size:.84em;color:#5d5760;line-height:1.3}',
-    '.pz-c .bdg{justify-self:center;max-width:100%;margin-top:3px;padding:2px 9px;border-radius:999px;color:#fff;font-size:.84em;font-weight:600;line-height:1.35;font-family:var(--f-body);letter-spacing:normal}',
-    '.pz-c .seat{display:flex;justify-content:center;gap:8px;margin-top:5px;font-size:.84em;color:#5d5760}.pz-c .seat b{color:#1d1b1f}',
-    '.pz-c .sbar{height:5px;border-radius:99px;background:#efe9e4;overflow:hidden;display:flex;margin:3px 6px 0}.pz-c .sbar i{display:block;height:100%}',
-    '.pz-c .ppl{display:grid;gap:2px;margin-top:6px;padding-top:6px;border-top:1px dashed #e6dfda;text-align:start}',
-    '.pz-c .ppl span{display:flex;justify-content:space-between;gap:6px;font-size:.88em;line-height:1.35}.pz-c .ppl small{color:#8a838d;font-family:var(--f-num);font-size:.86em}',
-    '.pz-c .ppl .more{color:#e15532;font-weight:600;justify-content:center}.pz-c .ppl .vac{color:#975a16;justify-content:center;font-weight:600}',
-    '.pz-c .hire{position:absolute;top:-11px;inset-inline-start:8px;background:#e15532;color:#fff;border-radius:99px;font-size:10.5px;font-weight:700;padding:1px 8px;box-shadow:0 2px 6px rgba(225,85,50,.35)}',
-    '.pz-c.pz-root{background:#1d1b1f;color:#fff;border-color:#1d1b1f;border-top-color:#e15532;padding:12px 14px}.pz-root img{height:38px;justify-self:center}.pz-root .te,.pz-root .seat,.pz-root .seat b{color:#fff;opacity:.85}.pz-edit .pz-root{cursor:default}',
-    '.pz-c.s-vac{border-style:dashed;border-top-style:solid;background:#fffdf8}',
-    '.pz-c .pz-dot{font-size:.8em;color:#e15532;border-top:1px dashed #e6dfda;padding-top:3px;margin-top:3px}',
-    '.pz-tg{position:relative;z-index:1;min-width:26px;height:20px;margin-top:-6px;padding:0 7px;border:1px solid #e6dfda;border-radius:999px;background:#fff;color:#e15532;font:700 12px var(--f-num);cursor:pointer}',
-    '.pz-ed{display:none;gap:4px;justify-content:center;margin-top:5px}.pz-edit .pz-ed{display:flex}.pz-ed button{width:26px;height:24px;border-radius:7px;border:1px solid #e6dfda;background:#fff;cursor:pointer;display:grid;place-items:center;color:#1d1b1f}.pz-ed svg{width:13px;height:13px}',
-    '.pz-edit .pz-c{cursor:grab}.pz-node.drag{opacity:.4}.pz-node.over>.pz-c{outline:3px dashed #e15532;outline-offset:3px}',
-    '.pz-dim .pz-c:not(.hit){opacity:.25}.pz-c.hit{box-shadow:0 0 0 3px #e15532}',
-    '.m-compact .pz-c .te,.m-compact .pz-c .ppl,.m-compact .pz-c .pz-dot{display:none}',
-    '.pz-svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}',
-    /* cards and table views */
-    '.pz-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--cw,196px),1fr));gap:14px;padding:18px;direction:rtl}.pz-grid .pz-c{width:auto}',
-    '.pz-dh{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin-top:6px;font:700 15px var(--f-head);color:#1d1b1f}.pz-dh i{width:12px;height:12px;border-radius:3px;background:var(--dc)}.pz-dh span{font:12px var(--f-body);color:#6b6670}',
-    '.pz-pick{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px}.pz-pick label{display:flex;gap:8px;align-items:center;padding:4px 6px;border-radius:6px;font-size:13px}.pz-pick label:hover{background:var(--surface2)}.pz-pick small{color:var(--muted);margin-inline-start:auto}',
-    '@media print{body.pz-print header.spub,body.pz-print footer.credit-line,body.pz-print .view>*:not(.pz-wrap),body.pz-print .top,body.pz-print .appbar,body.pz-print .fpanel,body.pz-print .vfoot,body.pz-print .pz-top,body.pz-print .pz-bar,body.pz-print .pz-float,body.pz-print .pz-kpis,body.pz-print #pzfoot{display:none!important}',
-    'body.pz-print .pz-wrap{max-height:none;overflow:visible;border:0;background:none}body.pz-print .view{max-width:none;padding:0}body.pz-print .org-sheet{box-shadow:none;page-break-inside:avoid;break-inside:avoid}body.pz-print .pz-canvas{padding:0}body.pz-print .os-head,body.pz-print .os-bar{-webkit-print-color-adjust:exact;print-color-adjust:exact}}',
-    '@media (max-width:760px){.pz-wrap{max-height:none}.os-head{flex-wrap:wrap}}'
+    '.ph-top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:12px}.ph-top h1{margin:0;font-family:var(--f-head);font-size:24px}',
+    '.ph-kp{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.ph-kp span{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-size:12.5px;color:var(--muted)}.ph-kp b{color:var(--ink);font:700 16px var(--f-num);margin-inline-start:6px}',
+    '.ph-bar{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:10px}',
+    '.ph-bar .inp{height:34px;padding-block:4px;max-width:220px}.ph-bar .grow{flex:1}.ph-dirty{color:#c05621;font-weight:700;font-size:12.5px}',
+    '.ph-wrap{position:relative;background:var(--surface2);border:1px solid var(--line);border-radius:12px;overflow:auto;min-height:440px;max-height:calc(100vh - 230px)}',
+    '.ph-wrap:fullscreen{max-height:none;border-radius:0}',
+    '.ph-sz{position:relative;margin:0 auto}.ph-can{position:absolute;top:0;left:0;width:max-content;padding:28px;transform-origin:top left}',
+    '.ph-tree,.ph-tree ul,.ph-tree li{margin:0;padding:0;list-style:none}',
+    '.ph-tree{direction:ltr;text-align:center}',
+    '.ph-tree ul{position:relative;display:flex;justify-content:center;padding-top:22px}',
+    '.ph-tree li{position:relative;display:flex;flex-direction:column;align-items:center;padding:22px var(--gx,8px) 0}',
+    '.ph-tree li::before,.ph-tree li::after{content:"";position:absolute;top:0;right:50%;width:50%;height:22px;border-top:2px solid var(--line2)}',
+    '.ph-tree li::after{right:auto;left:50%;border-left:2px solid var(--line2)}',
+    '.ph-tree li:only-child::before,.ph-tree li:only-child::after{display:none}.ph-tree li:only-child{padding-top:0}',
+    '.ph-tree li:first-child::before,.ph-tree li:last-child::after{border:0 none}',
+    '.ph-tree li:last-child::before{border-right:2px solid var(--line2);border-radius:0 6px 0 0}.ph-tree li:first-child::after{border-radius:6px 0 0 0}',
+    '.ph-tree ul ul::before{content:"";position:absolute;top:0;left:50%;height:22px;border-left:2px solid var(--line2)}',
+    '.ph-tree>ul{padding-top:0}.ph-tree>ul>li{padding-top:0}.ph-tree>ul>li::before,.ph-tree>ul>li::after{display:none}.ph-tree>ul>li+li{margin-inline-start:28px}',
+    '.ph-stk{padding-top:22px!important}.ph-stk::before,.ph-stk::after{display:none!important}.ph-stk>i{position:absolute;top:0;left:50%;height:22px;border-left:2px solid var(--line2)}',
+    '.ph-stack{display:flex;flex-direction:column;gap:8px;direction:rtl}',
+    '.ph-n{display:flex;flex-direction:column;align-items:center}',
+    '.ph-c{width:var(--cw,190px);direction:rtl;text-align:center;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-top:4px solid var(--sc,#8a94a6);border-radius:9px;padding:9px 10px 8px;box-shadow:0 1px 3px rgba(0,0,0,.06);position:relative;font-size:13px}',
+    '.ph-c.s-full{--sc:#2f855a}.ph-c.s-part{--sc:#d69e2e}.ph-c.s-vac{--sc:#a0aec0;border-style:dashed;border-top-style:solid}',
+    '.ph-c .t{font-weight:700;line-height:1.35;font-family:var(--f-head)}.ph-c .e{font-size:11.5px;color:var(--muted)}',
+    '.ph-c .d{font-size:11px;color:var(--muted);margin-top:2px}.ph-c .nm{margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);font-size:12px;line-height:1.5}',
+    '.ph-c .nm .v{color:#975a16;font-weight:600}.ph-c .ct{font:600 11.5px var(--f-num);color:var(--muted);margin-top:4px}',
+    '.ph-c .hb{position:absolute;top:-10px;inset-inline-start:8px;background:#E15532;color:#fff;border-radius:99px;font-size:10.5px;font-weight:700;padding:1px 8px}',
+    '.ph-c.hit{box-shadow:0 0 0 3px #E15532}.ph-c.sel{outline:3px solid var(--brand,#E15532);outline-offset:2px}',
+    '.ph-tg{margin-top:-5px;min-width:24px;height:20px;padding:0 6px;border:1px solid var(--line);border-radius:99px;background:var(--surface);color:var(--muted);font:700 12px var(--f-num);cursor:pointer;position:relative;z-index:1}',
+    '.ph-ed{display:none;gap:4px;justify-content:center;margin-top:6px}.ph-edit .ph-ed{display:flex}.ph-ed button{width:26px;height:24px;border-radius:7px;border:1px solid var(--line);background:var(--surface2);cursor:pointer;display:grid;place-items:center;color:var(--ink);font:700 14px var(--f-num)}.ph-ed svg{width:13px;height:13px}',
+    '.ph-edit .ph-c{cursor:grab}.ph-n.drag{opacity:.35}.ph-n.over>.ph-c{outline:3px dashed #E15532;outline-offset:3px}',
+    '.ph-root{margin:0 auto 14px;max-width:420px;border:2px dashed var(--line2);border-radius:10px;padding:8px;text-align:center;color:var(--muted);font-size:12.5px;display:none}.ph-edit .ph-root{display:block}.ph-root.over{border-color:#E15532;color:#E15532}',
+    '.m-compact .ph-c .nm,.m-compact .ph-c .e,.m-compact .ph-c .d{display:none}',
+    '.ph-pick{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px}.ph-pick label{display:flex;gap:8px;align-items:center;padding:4px 6px;border-radius:6px;font-size:13px}.ph-pick small{color:var(--muted);margin-inline-start:auto}',
+    '@media print{body.ph-print .top,body.ph-print .appbar,body.ph-print .fpanel,body.ph-print .vfoot,body.ph-print .ph-top,body.ph-print .ph-bar,body.ph-print .ph-kp,body.ph-print #phfoot{display:none!important}body.ph-print .ph-wrap{max-height:none;overflow:visible;border:0;background:none}body.ph-print .view{max-width:none;padding:0}body.ph-print .ph-can{position:static;padding:0}body.ph-print .ph-sz{width:auto!important;height:auto!important}}'
   ].join('\n');
   document.head.appendChild(st);
 })();
 ICON.sitemap = 'M10 3h4v4h-4zM4 17h4v4H4zM16 17h4v4h-4zM12 7v5M6 17v-3h12v3';
 if (!ICON.edit) ICON.edit = 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4';
-ICON.full = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
-ICON.sliders = 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4';
-if (!APPS.some(function (a) { return a.id === 'pos'; })) APPS.splice(2, 0, { id: 'pos', icon: 'sitemap', ar: 'هيكل المناصب', en: 'Position chart', c: ['#E15532', '#1D1B1F'], sm: 'المناصب المعتمدة: المشغول والشاغر والمطلوب توظيفه، بمخطط هرمي كامل', tabs: [['positions', 'sitemap', 'هيكل المناصب']] });
-APPS.forEach(function (a) { if (a.id === 'pos') { a.c = ['#E15532', '#1D1B1F']; a.sm = 'المناصب المعتمدة: المشغول والشاغر والمطلوب توظيفه، بمخطط هرمي كامل'; } });
+if (!APPS.some(function (a) { return a.id === 'pos'; })) APPS.splice(2, 0, { id: 'pos', icon: 'sitemap', ar: 'هيكل المناصب', en: 'Position chart', c: ['#E15532', '#1D1B1F'], sm: 'هيكل هرمي للمناصب تخطّطه وتعدّله بنفسك', tabs: [['positions', 'sitemap', 'هيكل المناصب']] });
 if (!routeOk._pos) { var _routeOk1 = routeOk; routeOk = function (r) { if (r === 'positions') return isAdmin() || /^(gm|ceo|ops)$/.test(role()); return _routeOk1(r); }; routeOk._pos = 1; }
-LIVE_ACT['pos-save'] = 'تعديل هيكل المناصب'; LIVE_ACT['pos-share'] = 'رابط اطلاع على هيكل المناصب'; LIVE_ACT['pos-share-revoke'] = 'إلغاء رابط اطلاع';
+LIVE_ACT['pos-save'] = 'تعديل هيكل المناصب';
 
-/* colours, as the ERP's chart: department on the card's top border, level on the title badge */
-var PZ_DEPT = ['#E15532', '#1D1B1F', '#C9821C', '#2F6F5E', '#8C3B2A', '#4A5568', '#B8651B', '#3E7CB1', '#7A4B8C', '#5C6B2F', '#A33B55', '#2B6777'];
-function pzDept(no) { var h = 0, id = String(no || ''); if (!id || id === '0') return '#8a94a6'; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return PZ_DEPT[h % PZ_DEPT.length]; }
-var PZ_LEVEL = { manager: '#1D1B1F', supervisor: '#E15532', staff: '#6B6670' };
-function pzLevel(t) { t = String(t || '').toLowerCase(); if (/(مدير|manager|director|رئيس|head|chief|ceo|gm\b)/.test(t)) return 'manager'; if (/(مشرف|supervisor|leader|قائد|senior|أقدم|أول|مسؤول)/.test(t)) return 'supervisor'; return 'staff'; }
-function pzState(p) { var n = (p.emps || []).length; return n >= p.count ? 'full' : n ? 'part' : 'vac'; }
-var PZ_ST = { full: 'مشغول بالكامل', part: 'شاغر جزئياً', vac: 'شاغر' };
-
-VIEWS.positions = function (v, shared) {
-  var D = { list: [], rev: 0, canEdit: false }, ui = Object.assign({ view: 'chart', depth: 3, cw: 196, fs: 13, gx: 8, gy: 24, mode: 'std', names: 5, dotted: true, stack: true, zoom: 0 }, LS.get('pos-ui2', null) || {});
-  var st = { q: '', dept: '', state: '', edit: false, open: {} };
-  var saveUi = function () { LS.set('pos-ui2', ui); };
-  var ref = function () { var d = new Date(), p = function (n) { return String(n).padStart(2, '0'); }; return 'POS-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(); };
-  v.innerHTML = '<div class="pz-top"><div><h1>هيكل المناصب</h1><div class="muted" id="pzsub"></div></div>' +
-    '<div class="actions" style="margin:0"><div class="seg" id="pzview"><button data-v="chart">المخطط</button><button data-v="cards">البطاقات</button><button data-v="table">الجدول</button></div>' +
-    '<button class="btn sec sm" id="pzxl">' + ic('xls') + 'Excel</button><button class="btn sec sm" id="pzpr">' + ic('print') + 'طباعة / PDF</button>' +
-    (shared ? '' : '<button class="btn sec sm" id="pzshare" hidden>' + ic('link') + 'رابط للاطلاع</button>') + '<button class="btn pri sm" id="pzedit" hidden>' + ic('edit') + 'وضع التعديل</button></div></div>' +
-    '<div class="pz-kpis" id="pzk"></div>' +
-    '<div class="pz-bar"><label class="f">بحث<input class="inp" id="pzq" type="search" placeholder="منصب، شاغل، رقم، رمز…"></label>' +
-    '<label class="f">القسم<select class="inp" id="pzd"><option value="">كل الأقسام</option>' + S.data.depts.map(function (d) { return '<option value="' + d.no + '">' + esc(d.ar || d.en) + '</option>'; }).join('') + '</select></label>' +
-    '<label class="f">المستويات الظاهرة<select class="inp" id="pzdep"><option value="1">مستوى واحد</option><option value="2">مستويان</option><option value="3">3 مستويات</option><option value="4">4 مستويات</option><option value="99">الكل</option></select></label>' +
-    '<span class="grow"></span><span id="pzedbar" hidden style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sec sm" id="pzadd">' + ic('plus') + 'منصب جديد</button><button class="btn sec sm" id="pzmerge">دمج المناصب المكررة</button><button class="btn ghost sm" id="pzbuild">بناء من البيانات الحالية</button></span></div>' +
-    '<div class="pz-wrap" id="pzw"><div class="loading" style="padding:30px"><div class="spin"></div></div></div>' +
-    '<p class="muted" style="font-size:12px;margin-top:8px" id="pzfoot"></p>';
-  var byId = {}, kids = {}, P = function (id) { return byId[id]; };
-  var index = function () {
-    byId = {}; kids = {}; D.list.forEach(function (p) { byId[p.id] = p; });
-    D.list.forEach(function (p) { var k = p.parent && byId[p.parent] ? p.parent : ''; (kids[k] = kids[k] || []).push(p); });
-    Object.keys(kids).forEach(function (k) { kids[k].sort(function (a, b) { var la = { manager: 0, supervisor: 1, staff: 2 }; return (kids[b.id] || []).length - (kids[a.id] || []).length || la[pzLevel(a.ar + ' ' + a.en)] - la[pzLevel(b.ar + ' ' + b.en)] || (a.order || 0) - (b.order || 0); }); });
-  };
-  var sub = function (id) { var n = { pos: 0, seats: 0, emps: 0 }; (kids[id] || []).forEach(function (c) { var s = sub(c.id); n.pos += 1 + s.pos; n.seats += c.count + s.seats; n.emps += c.emps.length + s.emps; }); return n; };
-  var matches = function (p) {
-    if (st.state === 'hire' ? !(p.hire > 0) : st.state && pzState(p) !== st.state) return false;
-    if (st.dept && String(p.dept) !== String(st.dept)) return false;
-    var w = foldQ(st.q).split(' ').filter(Boolean); if (!w.length) return !!(st.state || st.dept);
-    var k = foldQ([p.ar, p.en, p.jd, jcode(p.jd || ''), deptName(p.dept), p.note].concat((p.occ || []).map(function (o) { return o.name + ' ' + o.empno; })).join(' '));
-    return w.every(function (x) { return k.indexOf(x) >= 0; });
-  };
-  var filtering = function () { return !!(st.q.trim() || st.state || st.dept); };
-  var hitC = {}; var hasHit = function (id) { if (hitC[id] !== undefined) return hitC[id]; return (hitC[id] = (kids[id] || []).some(function (c) { return matches(c) || hasHit(c.id); })); };
-  var depthOf = {}; var isOpen = function (p) { if (st.open[p.id] !== undefined) return st.open[p.id]; return (depthOf[p.id] || 0) < ui.depth - 1 || (filtering() && hasHit(p.id)); };
+VIEWS.positions = function (v) {
+  var D = { list: [], rev: 0, canEdit: false }, saved = '[]', undo = [];
+  var ui = Object.assign({ cw: 190, gx: 8, zoom: 0, mode: 'std', stack: true, depth: 99 }, LS.get('ph-ui', null) || {});
+  var st = { q: '', edit: false, open: {} };
+  var saveUi = function () { LS.set('ph-ui', ui); };
+  v.innerHTML = '<div class="ph-top"><div><h1>هيكل المناصب</h1><div class="muted" id="phsub">هيكل هرمي تخطّطه بنفسك: أضف وانقل وعدّل واحذف، ثم احفظ</div></div>' +
+    '<div class="actions" style="margin:0"><div class="seg" id="phv"><button data-v="tree">الهيكل</button><button data-v="table">الجدول</button></div>' +
+    '<button class="btn sec sm" id="phxl">' + ic('xls') + 'Excel</button><button class="btn sec sm" id="phpr">' + ic('print') + 'طباعة / PDF</button></div></div>' +
+    '<div class="ph-kp" id="phk"></div>' +
+    '<div class="ph-bar"><input class="inp" id="phq" type="search" placeholder="بحث: منصب أو اسم…">' +
+    '<select class="inp" id="phdep" style="max-width:140px"><option value="1">مستوى واحد</option><option value="2">مستويان</option><option value="3">3 مستويات</option><option value="4">4 مستويات</option><option value="99">كل المستويات</option></select>' +
+    '<button class="btn ghost sm" data-z="-1" title="تصغير">−</button><button class="btn ghost sm" data-z="1" title="تكبير">+</button><button class="btn ghost sm" data-z="0" title="ملاءمة">⤢</button><button class="btn ghost sm" data-z="100" title="الحجم الأصلي">1:1</button><button class="btn ghost sm" id="phfs" title="ملء الشاشة">⛶</button>' +
+    '<label style="display:flex;gap:5px;align-items:center;font-size:12.5px"><input type="checkbox" id="phstk"> رصّ الفرق عمودياً</label>' +
+    '<label style="display:flex;gap:5px;align-items:center;font-size:12.5px"><input type="checkbox" id="phcmp"> مختصر</label>' +
+    '<span class="grow"></span><span id="phedb" hidden style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="ph-dirty" id="phdirty"></span><button class="btn sec sm" id="phadd">' + ic('plus') + 'منصب جديد</button><button class="btn sec sm" id="phun" disabled>تراجع</button><button class="btn ghost sm" id="phrv" disabled>إلغاء التغييرات</button><button class="btn ghost sm" id="phbuild">بناء من البيانات الحالية</button><button class="btn pri sm" id="phsave" disabled>حفظ</button></span>' +
+    '<button class="btn pri sm" id="phedit" hidden>' + ic('edit') + 'وضع التخطيط</button></div>' +
+    '<div class="ph-wrap" id="phw"><div class="loading" style="padding:30px"><div class="spin"></div></div></div><p class="muted" style="font-size:12px;margin-top:8px" id="phfoot"></p>';
+  var byId = {}, kids = {};
+  var index = function () { byId = {}; kids = {}; D.list.forEach(function (p) { byId[p.id] = p; }); D.list.forEach(function (p) { var k = p.parent && byId[p.parent] ? p.parent : ''; (kids[k] = kids[k] || []).push(p); }); Object.keys(kids).forEach(function (k) { kids[k].sort(function (a, b) { return (a.order || 0) - (b.order || 0); }); }); };
+  var stOf = function (p) { var n = (p.emps || []).length; return n >= (p.count || 1) ? 'full' : n ? 'part' : 'vac'; };
+  var occ = function (p) { return (p.emps || []).map(function (id) { var e = EMP[id]; return e ? e[1] : ''; }).filter(Boolean); };
+  var dirty = function () { return JSON.stringify(D.list) !== saved; };
+  var push = function () { undo.push(JSON.stringify(D.list)); if (undo.length > 60) undo.shift(); };
+  var matches = function (p) { var w = foldQ(st.q).split(' ').filter(Boolean); if (!w.length) return false; var k = foldQ([p.ar, p.en, deptName(p.dept), p.note].concat(occ(p)).join(' ')); return w.every(function (x) { return k.indexOf(x) >= 0; }); };
+  var hitC = {}, hasHit = function (id) { if (hitC[id] !== undefined) return hitC[id]; return (hitC[id] = (kids[id] || []).some(function (c) { return matches(c) || hasHit(c.id); })); };
+  var depth = {}, isOpen = function (p) { if (st.open[p.id] !== undefined) return st.open[p.id]; return (depth[p.id] || 0) < ui.depth - 1 || (st.q && hasHit(p.id)); };
   var card = function (p) {
-    var s = pzState(p), lv = pzLevel(p.ar + ' ' + p.en), n = p.emps.length, occ = p.occ || [], vac = p.count - n;
-    var names = ui.mode === 'detail' ? occ.length : ui.mode === 'compact' ? 0 : ui.names;
-    return '<div class="pz-c s-' + s + (filtering() && matches(p) ? ' hit' : '') + '" data-pid="' + esc(p.id) + '" style="--dc:' + pzDept(p.dept) + '">' +
-      (p.hire > 0 ? '<span class="hire">مطلوب توظيف ' + p.hire + (p.prio === 'urgent' ? ' · عاجل' : '') + '</span>' : '') +
-      '<span class="tt">' + esc(p.ar || p.en) + '</span>' + (p.en && p.ar ? '<span class="te">' + esc(p.en) + '</span>' : '') +
-      '<span class="bdg" style="background:' + PZ_LEVEL[lv] + '">' + esc(p.jd ? jcode(p.jd) : deptName(p.dept) || '—') + '</span>' +
-      '<span class="seat"><span>المعتمد <b>' + p.count + '</b></span><span>المشغول <b>' + n + '</b></span>' + (vac > 0 ? '<span>الشاغر <b style="color:#975a16">' + vac + '</b></span>' : '') + '</span>' +
-      '<span class="sbar"><i style="width:' + (p.count ? n / p.count * 100 : 0) + '%;background:#2F6F5E"></i><i style="width:' + (p.count ? Math.min(p.hire, vac) / p.count * 100 : 0) + '%;background:#E15532"></i></span>' +
-      (names || (!n && ui.mode !== 'compact') ? '<span class="ppl">' + occ.slice(0, names).map(function (o) { return '<span title="' + esc(o.name) + '"><b style="font-weight:600">' + esc(o.name) + '</b><small>' + esc(o.empno || '') + '</small></span>'; }).join('') +
-        (occ.length > names && names ? '<span class="more">+' + (occ.length - names) + ' آخرون</span>' : '') + (!n ? '<span class="vac">— شاغر —</span>' : '') + '</span>' : '') +
-      ((p.dotted || []).length ? '<span class="pz-dot">⋯ يرتبط وظيفياً بـ: ' + esc(p.dotted.map(function (d) { var x = P(d); return x ? x.ar || x.en : ''; }).filter(Boolean).join('، ')) + '</span>' : '') +
-      (D.canEdit ? '<span class="pz-ed"><button data-pe="' + esc(p.id) + '" title="تعديل">' + ic('edit') + '</button><button data-pa="' + esc(p.id) + '" title="منصب تحته">' + ic('plus') + '</button></span>' : '') + '</div>';
+    var s = stOf(p), names = occ(p), c = p.count || 1, vac = Math.max(0, c - names.length);
+    return '<div class="ph-c s-' + s + (st.q && matches(p) ? ' hit' : '') + '" data-pid="' + esc(p.id) + '">' + (p.hire > 0 ? '<span class="hb">للتوظيف ' + p.hire + '</span>' : '') +
+      '<div class="t">' + esc(p.ar || p.en || '—') + '</div>' + (p.en && p.ar ? '<div class="e">' + esc(p.en) + '</div>' : '') + (p.dept ? '<div class="d">' + esc(deptName(p.dept)) + '</div>' : '') +
+      '<div class="nm">' + (names.length ? names.slice(0, 6).map(esc).join('<br>') + (names.length > 6 ? '<br>+' + (names.length - 6) : '') : '<span class="v">شاغر</span>') + '</div>' +
+      '<div class="ct">' + names.length + ' / ' + c + (vac ? ' · شاغر ' + vac : '') + '</div>' +
+      '<div class="ph-ed"><button data-pa="' + esc(p.id) + '" title="منصب تحته">+</button><button data-pe="' + esc(p.id) + '" title="تعديل">' + ic('edit') + '</button><button data-pd="' + esc(p.id) + '" title="حذف">×</button></div></div>';
   };
   var node = function (p, d) {
-    depthOf[p.id] = d; var ks = kids[p.id] || [], open = isOpen(p);
-    var tg = ks.length ? '<button class="pz-tg" data-tg="' + esc(p.id) + '" title="' + (open ? 'طي' : 'عرض ما تحته') + '">' + (open ? '−' : '+' + ks.length) + '</button>' : '';
-    var self = '<div class="pz-node" data-node="' + esc(p.id) + '">' + card(p) + tg + '</div>';
-    if (!ks.length || !open) return '<li>' + self + '</li>';
-    var leaves = ks.every(function (c) { return !(kids[c.id] || []).length; });
-    if (ui.stack && leaves && ks.length > 1) { ks.forEach(function (c) { depthOf[c.id] = d + 1; }); return '<li>' + self + '<ul><li class="pz-stackli"><span class="pz-stem"></span><div class="pz-stack"><header><span>' + ks.length + ' مناصب</span><span>' + ks.reduce(function (t, c) { return t + c.emps.length; }, 0) + ' موظف</span></header><div class="pz-sgrid" style="--cols:' + Math.min(3, Math.ceil(ks.length / 5)) + '">' + ks.map(function (c) { return '<div class="pz-node" data-node="' + esc(c.id) + '">' + card(c) + '</div>'; }).join('') + '</div></div></li></ul></li>'; }
-    return '<li>' + self + '<ul>' + ks.slice().reverse().map(function (c) { return node(c, d + 1); }).join('') + '</ul></li>';
+    depth[p.id] = d; var ks = kids[p.id] || [], open = isOpen(p);
+    var me = '<div class="ph-n" data-node="' + esc(p.id) + '">' + card(p) + (ks.length ? '<button class="ph-tg" data-tg="' + esc(p.id) + '">' + (open ? '−' : '+' + ks.length) + '</button>' : '') + '</div>';
+    if (!ks.length || !open) return '<li>' + me + '</li>';
+    if (ui.stack && ks.length > 1 && ks.every(function (c) { return !(kids[c.id] || []).length; })) { ks.forEach(function (c) { depth[c.id] = d + 1; }); return '<li>' + me + '<ul><li class="ph-stk"><i></i><div class="ph-stack">' + ks.map(function (c) { return '<div class="ph-n" data-node="' + esc(c.id) + '">' + card(c) + '</div>'; }).join('') + '</div></li></ul></li>'; }
+    return '<li>' + me + '<ul>' + ks.slice().reverse().map(function (c) { return node(c, d + 1); }).join('') + '</ul></li>';
   };
-  var totals = function () { var t = { pos: D.list.length, seats: 0, emps: 0, vac: 0, hire: 0, depts: {} }; D.list.forEach(function (p) { t.seats += p.count; t.emps += p.emps.length; t.vac += Math.max(0, p.count - p.emps.length); t.hire += p.hire || 0; if (p.dept) t.depts[p.dept] = 1; }); return t; };
-  var drawKpis = function () {
-    var t = totals(), pct = t.seats ? Math.round(t.emps / t.seats * 100) : 0;
-    $('#pzk').innerHTML = [['', 'المناصب', t.pos], ['full', 'المقاعد المعتمدة', t.seats], ['part', 'المشغول', t.emps], ['vac', 'الشاغر', t.vac], ['hire', 'مطلوب توظيفه', t.hire]].map(function (k, i) { return '<button class="pz-k" data-st="' + (i < 2 ? (i ? 'full' : '') : k[0]) + '" aria-pressed="' + (st.state === k[0] && i !== 1) + '"><span class="v">' + k[2] + '</span><span class="l">' + k[1] + '</span></button>'; }).join('') +
-      '<div class="pz-k" style="cursor:default"><span class="v">' + pct + '%</span><span class="l">نسبة الإشغال</span></div>';
-    $('#pzsub').textContent = D.at ? 'آخر تعديل: ' + D.at.slice(0, 16) + ' — ' + D.by : 'المناصب المعتمدة وشاغلوها: المشغول والشاغر والمطلوب توظيفه';
+  var kpis = function () { var t = { p: D.list.length, s: 0, e: 0, h: 0 }; D.list.forEach(function (p) { t.s += p.count || 1; t.e += (p.emps || []).length; t.h += p.hire || 0; });
+    $('#phk').innerHTML = '<span>المناصب<b>' + t.p + '</b></span><span>المقاعد<b>' + t.s + '</b></span><span>المشغول<b>' + t.e + '</b></span><span>الشاغر<b>' + Math.max(0, t.s - t.e) + '</b></span><span>للتوظيف<b>' + t.h + '</b></span>'; };
+  var bar = function () {
+    $('#phedit').hidden = !D.canEdit; $('#phedb').hidden = !st.edit; $('#phedit').textContent = st.edit ? 'إنهاء التخطيط' : 'وضع التخطيط';
+    var dt = dirty(); $('#phsave').disabled = !dt; $('#phrv').disabled = !dt; $('#phun').disabled = !undo.length; $('#phdirty').textContent = dt ? 'تغييرات غير محفوظة' : '';
+    $$('#phv button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.v === (ui.view || 'tree')); });
   };
-  var sheet = function (inner) {
-    var t = totals(), shown = Object.keys(t.depts).slice(0, 14);
-    return '<div class="org-sheet"><header class="os-head"><div class="os-brand"><img src="' + esc(shieldSrc()) + '" alt=""><div><strong>LAITH AL-OBAIDI GROUP</strong><small>HUMAN RESOURCES · POSITIONS</small></div></div>' +
-      '<div class="os-title"><strong>هيكل المناصب – العراق</strong><small>Position Structure – Iraq</small></div>' +
-      '<dl class="os-stats"><div><dt>المناصب</dt><dd>' + t.pos + '</dd></div><div><dt>المقاعد</dt><dd>' + t.seats + '</dd></div><div><dt>المشغول</dt><dd>' + t.emps + '</dd></div><div><dt>الشاغر</dt><dd>' + t.vac + '</dd></div><div><dt>للتوظيف</dt><dd>' + t.hire + '</dd></div></dl></header>' +
-      '<div class="os-body"><span class="os-wm" style="background-image:url(\'' + esc(shieldSrc()) + '\')"></span>' + inner + '</div>' +
-      '<div class="os-legend">' + shown.map(function (no) { return '<span><i style="background:' + pzDept(no) + '"></i>' + esc(deptName(+no)) + '</span>'; }).join('') + '<span class="sep"></span>' +
-      '<span><i style="background:' + PZ_LEVEL.manager + '"></i>مدراء</span><span><i style="background:' + PZ_LEVEL.supervisor + '"></i>مشرفون</span><span><i style="background:' + PZ_LEVEL.staff + '"></i>موظفون</span><span class="sep"></span>' +
-      '<span><span class="ln"></span>ارتباط مباشر</span><span><span class="ln d"></span>ارتباط وظيفي</span></div>' +
-      '<footer class="os-foot"><div><small>طُبع / صُدّر بواسطة</small><strong>' + esc(S.user.name) + '</strong><small>' + esc(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Baghdad' })) + '</small></div>' +
-      '<div class="os-ref"><small>الرقم المرجعي</small><strong>' + ref() + '</strong></div>' +
-      '<div><small>أُعدّ النظام بواسطة · Developed by</small><strong>Aws Firas Al-Shalal · أوس فراس الشلال</strong><small>HR Manager – Iraq · Laith Al-Obaidi Group</small></div>' +
-      '<div class="os-bar"><span>HR Portal | Position Management</span><span>CONFIDENTIAL – INTERNAL USE</span></div></footer></div>';
-  };
-  var applyVars = function (el) { el.style.setProperty('--cw', ui.cw + 'px'); el.style.setProperty('--fs', ui.fs + 'px'); el.style.setProperty('--gx', ui.gx + 'px'); el.style.setProperty('--gy', ui.gy + 'px'); };
   var draw = function () {
-    index(); hitC = {}; depthOf = {}; drawKpis();
-    $$('#pzview button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.v === ui.view); });
-    var eb = $('#pzedit'); eb.classList.toggle('pri', !st.edit); eb.classList.toggle('sec', st.edit); eb.innerHTML = ic('edit') + (st.edit ? 'إنهاء التعديل' : 'وضع التعديل'); $('#pzedbar').hidden = !st.edit;
-    var w = $('#pzw'); w.classList.toggle('pz-edit', st.edit); w.classList.toggle('pz-dim', filtering() && ui.view === 'chart'); w.classList.toggle('m-compact', ui.mode === 'compact');
-    if (!D.list.length) {
-      w.innerHTML = '<div class="empty" style="padding:44px;text-align:center;background:#fff"><div style="font:700 17px var(--f-head);margin-bottom:6px">لا يوجد هيكل مناصب بعد</div>' + (D.canEdit ? 'ابنِ مسودة من البيانات الحالية: منصب واحد لكل وظيفة وفيه كل شاغليها، تحت منصب مديرهم، ثم عدّلها.<div class="actions" style="justify-content:center;margin-top:14px"><button class="btn pri" id="pzb0">بناء من البيانات الحالية</button><button class="btn sec" id="pza0">إضافة منصب</button></div>' : 'لم تُنشئ الموارد البشرية الهيكل بعد.') + '</div>';
-      if ($('#pzb0')) { $('#pzb0').onclick = buildDraft; $('#pza0').onclick = function () { editPos(null, ''); }; }
+    index(); hitC = {}; depth = {}; kpis(); bar();
+    var w = $('#phw'); w.classList.toggle('ph-edit', st.edit); w.classList.toggle('m-compact', ui.mode === 'compact');
+    if (!D.list.length) { w.innerHTML = '<div class="empty" style="padding:40px;text-align:center">لا يوجد هيكل بعد.' + (D.canEdit ? '<div class="actions" style="justify-content:center;margin-top:12px"><button class="btn pri" id="ph0a">ابدأ بمنصب</button><button class="btn sec" id="ph0b">بناء من البيانات الحالية</button></div>' : '') + '</div>';
+      if ($('#ph0a')) { $('#ph0a').onclick = function () { st.edit = true; editPos(null, ''); }; $('#ph0b').onclick = buildDraft; } return; }
+    if ((ui.view || 'tree') === 'table') {
+      w.innerHTML = '<div class="tw" style="border:0"><table class="t"><thead><tr><th>المنصب</th><th>القسم</th><th>يتبع</th><th>المقاعد</th><th>المشغول</th><th>للتوظيف</th><th>الشاغلون</th><th>ملاحظة</th></tr></thead><tbody>' +
+        D.list.map(function (p) { var pr = byId[p.parent]; return '<tr data-row="' + esc(p.id) + '"><td><b>' + esc(p.ar || p.en) + '</b></td><td>' + esc(deptName(p.dept)) + '</td><td>' + esc(pr ? pr.ar || pr.en : '—') + '</td><td class="num">' + (p.count || 1) + '</td><td class="num">' + (p.emps || []).length + '</td><td class="num">' + (p.hire || '') + '</td><td style="white-space:normal;font-size:12px">' + esc(occ(p).join('، ')) + '</td><td style="white-space:normal;font-size:12px">' + esc(p.note || '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
       return;
     }
-    var float = '<div class="pz-float"><div class="pz-tools"><button data-z="1" title="تكبير">+</button><button data-z="-1" title="تصغير">−</button><button data-z="0" title="ملاءمة الشاشة">⤢</button><button data-z="100" title="الحجم الأصلي">1:1</button>' +
-      '<button data-full title="ملء الشاشة">' + ic('full').replace('<svg', '<svg width="15" height="15"') + '</button><button data-set title="إعدادات العرض">' + ic('sliders').replace('<svg', '<svg width="15" height="15"') + '</button></div></div>';
-    if (ui.view === 'chart') {
-      var roots = (kids[''] || []).slice().reverse(), body = roots.map(function (p) { return node(p, 0); }).join('');
-      if (roots.length > 1) body = '<li><div class="pz-node"><div class="pz-c pz-root"><img src="' + esc(shieldSrc()) + '" alt=""><span class="tt">مجموعة الليث العبيدي — العراق</span><span class="te">Laith Al-Obaidi Group · Iraq</span><span class="seat"><span>المناصب <b>' + D.list.length + '</b></span><span>الأقسام <b>' + Object.keys(totals().depts).length + '</b></span></span></div></div><ul>' + body + '</ul></li>';
-      w.innerHTML = float + '<div class="pz-sz" id="pzsz"><div class="pz-canvas" id="pzc">' + sheet('<div class="pz-tree" id="pzt"><ul>' + body + '</ul></div>') + '</div></div>';
-    } else if (ui.view === 'cards') {
-      var l = D.list.filter(function (p) { return !filtering() || matches(p); }), byD = {};
-      l.forEach(function (p) { (byD[p.dept] = byD[p.dept] || []).push(p); });
-      w.innerHTML = float + '<div class="pz-canvas full" id="pzcards">' + sheet('<div class="pz-grid">' + S.data.depts.concat([{ no: 0, ar: 'بلا قسم' }]).filter(function (d) { return byD[d.no]; }).map(function (d) {
-        var ps = byD[d.no], seats = 0, em = 0; ps.forEach(function (p) { seats += p.count; em += p.emps.length; });
-        return '<div class="pz-dh" style="--dc:' + pzDept(d.no) + '"><i></i>' + esc(d.ar || d.en) + ' <span>' + ps.length + ' منصب · ' + seats + ' مقعد · ' + em + ' مشغول · ' + (seats - em) + ' شاغر</span></div>' + ps.map(function (p) { return '<div class="pz-node" data-node="' + esc(p.id) + '">' + card(p) + '</div>'; }).join('');
-      }).join('') + '</div>') + '</div>';
-    } else {
-      var rows = D.list.filter(function (p) { return !filtering() || matches(p); });
-      w.innerHTML = '<div class="tw" style="padding:0;background:var(--surface)"><table class="t"><thead><tr><th>المنصب</th><th>الرمز</th><th>القسم</th><th>المعتمد</th><th>المشغول</th><th>الشاغر</th><th>مطلوب توظيف</th><th>الشاغلون</th><th>يرتبط بـ</th><th>ارتباط وظيفي</th><th>ملاحظة</th></tr></thead><tbody>' +
-        rows.map(function (p) { var pr = P(p.parent); return '<tr data-row="' + esc(p.id) + '"><td><b>' + esc(p.ar || p.en) + '</b><div class="muted" style="font-size:11px">' + esc(p.en || '') + '</div></td><td class="num">' + esc(p.jd ? jcode(p.jd) : '') + '</td><td>' + esc(deptName(p.dept)) + '</td><td class="num">' + p.count + '</td><td class="num">' + p.emps.length + '</td><td class="num">' + Math.max(0, p.count - p.emps.length) + '</td><td class="num">' + (p.hire || '') + (p.prio === 'urgent' ? ' (عاجل)' : '') + '</td><td style="white-space:normal;font-size:12px;min-width:200px">' + esc((p.occ || []).map(function (o) { return o.name; }).join('، ')) + '</td><td>' + esc(pr ? pr.ar || pr.en : '—') + '</td><td>' + esc((p.dotted || []).map(function (d) { var x = P(d); return x ? x.ar || x.en : ''; }).join('، ')) + '</td><td style="white-space:normal;font-size:12px">' + esc(p.note || '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
-    }
-    var c = $('#pzc'); if (c) { applyVars(c); if (!ui.zoom) fit(true); else { c.style.transform = 'scale(' + ui.zoom + ')'; sizeBox(ui.zoom); } } if ($('#pzcards')) applyVars($('#pzcards'));
-    if (ui.view === 'chart') requestAnimationFrame(drawDotted);
-    $('#pzfoot').textContent = ui.view === 'chart' ? 'الخط المتصل ارتباط مباشر، والمنقّط البرتقالي ارتباط وظيفي. اضغط + تحت أي بطاقة لعرض ما تحتها، و«إعدادات العرض» لتغيير المقاسات.' + (st.edit ? ' في وضع التعديل: اسحب بطاقة وأفلتها على أخرى لنقلها تحتها.' : '') : '';
-    if (st.edit && ui.view !== 'table') bindDrag();
+    var roots = (kids[''] || []).slice().reverse();
+    w.innerHTML = '<div class="ph-sz" id="phsz"><div class="ph-can" id="phc"><div class="ph-root" id="phroot">أفلت هنا لجعل المنصب في أعلى الهيكل</div><div class="ph-tree"><ul>' + roots.map(function (p) { return node(p, 0); }).join('') + '</ul></div></div></div>';
+    var c = $('#phc'); c.style.setProperty('--cw', ui.cw + 'px'); c.style.setProperty('--gx', ui.gx + 'px');
+    if (!ui.zoom) fit(true); else scale(ui.zoom);
+    if (st.edit) bindDrag();
+    $('#phfoot').textContent = st.edit ? 'وضع التخطيط: اسحب أي بطاقة وأفلتها على منصب آخر لتنقلها تحته، أو في الشريط أعلى الهيكل لتجعلها في القمة. + يضيف منصباً تحته. لا يُحفظ شيء حتى تضغط «حفظ».' : 'اضغط «وضع التخطيط» لتعديل الهيكل.';
   };
-  /* dotted (functional) lines: drawn over the tree from each card up to the positions it also reports to */
-  var drawDotted = function () {
-    var t = $('#pzt'); if (!t || !ui.dotted) return; var old = $('.pz-svg', t); if (old) old.remove();
-    var scale = ui.zoom || 1, base = t.getBoundingClientRect(), pos = function (id) { var el = t.querySelector('[data-node="' + id + '"] > .pz-c'); if (!el) return null; var r = el.getBoundingClientRect(); return { x: (r.left - base.left + r.width / 2) / scale, top: (r.top - base.top) / scale, bot: (r.bottom - base.top) / scale, l: (r.left - base.left) / scale, r: (r.right - base.left) / scale }; };
-    var paths = [];
-    D.list.forEach(function (p) { (p.dotted || []).forEach(function (d) { var a = pos(p.id), b = pos(d); if (!a || !b) return;
-      var y1 = a.top, y2 = b.bot, mid = Math.min(y1 - 10, y2 + (y1 - y2) / 2); if (y1 < y2) { mid = Math.max(a.bot, b.bot) + 14; paths.push('M' + a.x + ' ' + a.bot + ' V' + mid + ' H' + b.x + ' V' + b.bot); return; }
-      paths.push('M' + a.x + ' ' + y1 + ' V' + mid + ' H' + b.x + ' V' + y2); }); });
-    if (!paths.length) return;
-    t.insertAdjacentHTML('beforeend', '<svg class="pz-svg" width="' + t.scrollWidth + '" height="' + t.scrollHeight + '" aria-hidden="true">' + paths.map(function (d) { return '<path d="' + d + '" fill="none" stroke="#E15532" stroke-width="2" stroke-dasharray="6 5" stroke-linejoin="round"/>'; }).join('') + '</svg>');
-  };
-  var fit = function (quiet) { var w = $('#pzw'), c = $('#pzc'); if (!c) return; c.style.transform = 'scale(1)'; var s = Math.min(1, (w.clientWidth - 8) / c.scrollWidth); s = Math.max(.45, Math.floor(s * 100) / 100); c.style.transform = 'scale(' + s + ')'; c.style.height = ''; if (!quiet) { ui.zoom = s; saveUi(); } else ui.zoom = ui.zoom || 0; c.dataset.s = s; if (quiet && !ui.zoom) c.dataset.fit = 1; setTimeout(function () { sizeBox(s); }, 0); };
-  /* the canvas is scaled inside a box sized to the scaled chart, so it scrolls from the right like the rest of the page */
-  var sizeBox = function (s) { var c = $('#pzc'), z = $('#pzsz'); if (!c || !z) return; z.style.width = Math.ceil(c.offsetWidth * s) + 'px'; z.style.height = Math.ceil(c.offsetHeight * s) + 'px'; };
-  var setZoom = function (z) { ui.zoom = Math.min(2, Math.max(.15, Math.round(z * 100) / 100)); saveUi(); var c = $('#pzc'); if (c) { c.style.transform = 'scale(' + ui.zoom + ')'; sizeBox(ui.zoom); requestAnimationFrame(drawDotted); } };
-  var settings = function () {
-    var w = $('#pzw'), old = $('.pz-dlg', w); if (old) { old.remove(); return; }
-    var r = function (k, l, mn, mx, stp, u) { return '<label>' + l + '<input type="range" data-u="' + k + '" min="' + mn + '" max="' + mx + '" step="' + stp + '" value="' + ui[k] + '"><output>' + ui[k] + (u || '') + '</output></label>'; };
-    w.insertAdjacentHTML('afterbegin', '<div class="pz-dlg" role="dialog" aria-label="إعدادات العرض"><b style="font:700 14px var(--f-head)">إعدادات العرض</b>' +
-      r('cw', 'عرض البطاقة', 140, 320, 4, 'px') + r('fs', 'حجم الخط', 10, 18, 0.5, 'px') + r('gx', 'المسافة الأفقية', 2, 40, 1, 'px') + r('gy', 'المسافة العمودية', 12, 70, 2, 'px') + r('names', 'أسماء ظاهرة في البطاقة', 0, 20, 1, '') +
-      '<label style="grid-template-columns:1fr 1fr">طريقة العرض<select class="inp" data-u="mode" style="height:32px"><option value="compact">مختصر (المناصب فقط)</option><option value="std">قياسي</option><option value="detail">مفصّل (كل الأسماء)</option></select></label>' +
-      '<label class="ck"><input type="checkbox" data-u="dotted"' + (ui.dotted ? ' checked' : '') + '>إظهار الارتباط الوظيفي (المنقّط)</label><label class="ck"><input type="checkbox" data-u="stack"' + (ui.stack ? ' checked' : '') + '>رصّ المناصب الطرفية عمودياً</label>' +
-      '<div style="display:flex;gap:6px"><button class="btn ghost sm" data-reset>القيم الافتراضية</button><button class="btn sec sm" data-close-dlg>إغلاق</button></div></div>');
-    var d = $('.pz-dlg', w); $('[data-u="mode"]', d).value = ui.mode;
-    d.addEventListener('input', function (e) { var k = e.target.dataset.u; if (!k) return; var val = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'range' ? +e.target.value : e.target.value; ui[k] = val; saveUi();
-      var o = e.target.nextElementSibling; if (o && o.tagName === 'OUTPUT') o.textContent = val + (/cw|fs|gx|gy/.test(k) ? 'px' : '');
-      var c = $('#pzc'); if (c && /cw|fs|gx|gy/.test(k)) { applyVars(c); requestAnimationFrame(drawDotted); } else { var keep = $('.pz-dlg', w); keep.remove(); draw(); w.insertAdjacentElement('afterbegin', keep); } });
-    d.addEventListener('click', function (e) { if (e.target.closest('[data-close-dlg]')) d.remove(); if (e.target.closest('[data-reset]')) { ui = Object.assign(ui, { cw: 196, fs: 13, gx: 8, gy: 24, mode: 'std', names: 5, dotted: true, stack: true, zoom: 0 }); saveUi(); d.remove(); draw(); } });
-  };
-  var save = function (msg) {
-    var list = D.list.map(function (p, i) { var o = Object.assign({}, p); delete o.occ; o.order = i; return o; });
-    return api('positionsSave', { list: list, rev: D.rev }).then(function (r) { D.rev = r.rev; if (msg) toast(msg); return load(); }).catch(function (e) { toast(e.message); return load(); });
-  };
+  var curS = 1, scale = function (s) { var c = $('#phc'), z = $('#phsz'); if (!c) return; curS = s; c.style.transform = 'scale(' + s + ')'; z.style.width = Math.ceil(c.offsetWidth * s) + 'px'; z.style.height = Math.ceil(c.offsetHeight * s) + 'px'; };
+  var fit = function (quiet) { var c = $('#phc'), w = $('#phw'); if (!c) return; c.style.transform = 'none'; var s = Math.max(.4, Math.min(1, (w.clientWidth - 10) / c.offsetWidth)); scale(s); if (!quiet) { ui.zoom = 0; saveUi(); } };
+  var change = function (fn) { push(); fn(); draw(); };
   var nextId = function () { var m = 0; D.list.forEach(function (p) { var n = +String(p.id).slice(2); if (n > m) m = n; }); return 'P-' + String(m + 1).padStart(4, '0'); };
-  var wouldCycle = function (id, np) { var x = np, k = 0; while (x && k++ < 3000) { if (x === id) return true; x = (P(x) || {}).parent; } return false; };
+  var under = function (id, anc) { var x = byId[id] && byId[id].parent, k = 0; while (x && k++ < 3000) { if (x === anc) return true; x = byId[x] && byId[x].parent; } return false; };
   var editPos = function (id, parent) {
-    var p = id ? P(id) : { id: nextId(), ar: '', en: '', jd: '', dept: parent && P(parent) ? P(parent).dept : '', parent: parent || '', dotted: [], emps: [], count: 1, hire: 0, prio: '', target: '', note: '', occ: [] };
-    var holderOf = {}; D.list.forEach(function (x) { if (x.id !== p.id) x.emps.forEach(function (e) { holderOf[e] = x; }); });
-    var desc = {}; (function mark(x) { (kids[x] || []).forEach(function (c) { desc[c.id] = 1; mark(c.id); }); })(p.id);
-    var others = D.list.filter(function (x) { return x.id !== p.id && !desc[x.id]; });
-    var emps = S.data.emps.slice().sort(function (a, b) { return a[1].localeCompare(b[1], 'ar'); });
-    modal('<div class="mbox" style="width:min(720px,96vw)"><div class="card"><div class="hd"><h2>' + (id ? 'تعديل منصب' : 'منصب جديد') + '</h2><span class="en num">' + esc(p.id) + '</span></div><div class="bd stack" style="max-height:74vh;overflow:auto">' +
-      '<label class="f">الوصف الوظيفي (يملأ المسمى والقسم)<select class="inp" id="pp_jd"><option value="">—</option>' + S.data.jobs.slice().sort(function (a, b) { return (a.ar || '').localeCompare(b.ar || '', 'ar'); }).map(function (j) { return '<option value="' + esc(j.code) + '"' + (j.code === p.jd ? ' selected' : '') + '>' + esc(j.ar || j.en) + ' — ' + esc(jcode(j.code)) + '</option>'; }).join('') + '</select></label>' +
-      '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">المسمى بالعربي<input class="inp" id="pp_ar" value="' + esc(p.ar) + '" maxlength="120"></label><label class="f">Title (EN)<input class="inp" id="pp_en" value="' + esc(p.en) + '" maxlength="120" dir="ltr"></label></div>' +
-      '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">القسم<select class="inp" id="pp_d"><option value="">—</option>' + S.data.depts.map(function (d) { return '<option value="' + d.no + '"' + (String(d.no) === String(p.dept) ? ' selected' : '') + '>' + esc(d.ar || d.en) + '</option>'; }).join('') + '</select></label>' +
-      '<label class="f">يرتبط مباشرة بـ (خط متصل)<select class="inp" id="pp_par"><option value="">— قمة الهيكل —</option>' + others.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === p.parent ? ' selected' : '') + '>' + esc(x.ar || x.en) + '</option>'; }).join('') + '</select></label></div>' +
-      '<label class="f">يرتبط وظيفياً بـ (خط منقّط، حتى 6)<select class="inp" id="pp_dot" multiple size="4">' + D.list.filter(function (x) { return x.id !== p.id; }).map(function (x) { return '<option value="' + esc(x.id) + '"' + ((p.dotted || []).indexOf(x.id) >= 0 ? ' selected' : '') + '>' + esc(x.ar || x.en) + '</option>'; }).join('') + '</select></label>' +
-      '<div class="grid" style="grid-template-columns:1fr 1fr 1fr 1fr;gap:10px"><label class="f">المقاعد المعتمدة<input class="inp" type="number" min="1" max="999" id="pp_cnt" value="' + p.count + '"></label><label class="f">مطلوب توظيف<input class="inp" type="number" min="0" max="999" id="pp_hire" value="' + (p.hire || 0) + '"></label>' +
-      '<label class="f">الأولوية<select class="inp" id="pp_prio"><option value="">عادية</option><option value="urgent"' + (p.prio === 'urgent' ? ' selected' : '') + '>عاجلة</option></select></label><label class="f">شهر التوظيف<input class="inp" type="month" id="pp_tg" value="' + esc(p.target || '') + '"></label></div>' +
-      '<div class="f">الشاغلون (<span id="pp_n">' + p.emps.length + '</span>)<input class="inp" id="pp_fq" placeholder="ابحث عن موظف…" style="margin:4px 0"><div class="pz-pick" id="pp_pick">' + emps.map(function (e) { var h = holderOf[e[0]]; return '<label data-k="' + esc(foldQ(e[1] + ' ' + (profileOf(e[0]).empno || '') + ' ' + e[0])) + '"><input type="checkbox" value="' + esc(e[0]) + '"' + (p.emps.indexOf(e[0]) >= 0 ? ' checked' : '') + '>' + esc(e[1]) + ' <span class="muted num" style="font-size:11px">' + esc(profileOf(e[0]).empno || e[0]) + '</span>' + (h ? '<small>في: ' + esc(h.ar || h.en) + '</small>' : '') + '</label>'; }).join('') + '</div></div>' +
-      '<label class="f">ملاحظة<input class="inp" id="pp_note" value="' + esc(p.note || '') + '" maxlength="400"></label>' +
-      '<div class="msg" id="pp_msg"></div></div><div class="bd" style="border-top:1px solid var(--line)"><div class="actions" style="margin:0"><button class="btn pri" id="pp_ok">حفظ</button><button class="btn sec" data-close>إلغاء</button>' + (id ? '<button class="btn danger" id="pp_del" style="margin-inline-start:auto">' + ic('trash') + 'حذف المنصب</button>' : '') + '</div></div></div></div>');
-    $('#pp_fq').oninput = function () { var q = foldQ(this.value); $$('#pp_pick label').forEach(function (l) { l.hidden = q && l.dataset.k.indexOf(q) < 0; }); };
-    $('#pp_pick').onchange = function () { var n = $$('#pp_pick input:checked').length; $('#pp_n').textContent = n; if (+$('#pp_cnt').value < n) $('#pp_cnt').value = n; };
-    var lockT = function () { var on = !!JOB[$('#pp_jd').value]; ['#pp_ar', '#pp_en', '#pp_d'].forEach(function (k) { $(k).disabled = on; $(k).title = on ? 'يتبع الوصف الوظيفي — يُعدَّل من الوصف نفسه' : ''; }); };
-    $('#pp_jd').onchange = function () { var j = JOB[this.value]; if (j) { $('#pp_ar').value = j.ar || ''; $('#pp_en').value = j.en || ''; $('#pp_d').value = j.dept; } lockT(); }; lockT();
-    $('#pp_ok').onclick = function () {
-      var chosen = $$('#pp_pick input:checked').map(function (x) { return x.value; });
-      var o = { id: p.id, ar: $('#pp_ar').value.trim(), en: $('#pp_en').value.trim(), jd: $('#pp_jd').value, dept: +$('#pp_d').value || 0, parent: $('#pp_par').value, dotted: Array.prototype.slice.call($('#pp_dot').selectedOptions).map(function (x) { return x.value; }).slice(0, 6),
-        emps: chosen, count: Math.max(chosen.length, +$('#pp_cnt').value || 1), hire: Math.max(0, +$('#pp_hire').value || 0), prio: $('#pp_prio').value, target: $('#pp_tg').value, note: $('#pp_note').value.trim(), order: p.order };
-      if (!o.ar && !o.en) { $('#pp_msg').className = 'msg err'; $('#pp_msg').textContent = 'اكتب المسمى'; return; }
-      o.hire = Math.min(o.hire, o.count - o.emps.length);
-      chosen.forEach(function (e) { var h = holderOf[e]; if (h) h.emps = h.emps.filter(function (x) { return x !== e; }); });
-      if (id) Object.assign(byId[id], o); else D.list.push(o);
-      closeModal(); save(id ? 'حُفظ المنصب' : 'أُضيف المنصب');
-    };
-    if ($('#pp_del')) $('#pp_del').onclick = function () { var b = this, ks = kids[p.id] || []; twoClick(b, ks.length ? 'حذف ونقل ' + ks.length + ' منصباً إلى الأعلى' : 'تأكيد الحذف', function () { ks.forEach(function (c) { c.parent = p.parent; }); D.list = D.list.filter(function (x) { return x.id !== p.id; }); D.list.forEach(function (x) { x.dotted = (x.dotted || []).filter(function (d) { return d !== p.id; }); }); closeModal(); save('حُذف المنصب'); }); };
-  };
-  /* duplicates: one position per job description (or per title inside a department) */
-  var mergeDup = function () {
-    var key = function (p) { return p.jd ? 'J:' + p.jd : 'T:' + p.dept + ':' + foldQ(p.ar || p.en); }, groups = {};
-    D.list.forEach(function (p) { (groups[key(p)] = groups[key(p)] || []).push(p); });
-    var dup = Object.keys(groups).filter(function (k) { return groups[k].length > 1; });
-    if (!dup.length) { toast('لا توجد مناصب مكررة'); return; }
-    var n = dup.reduce(function (t, k) { return t + groups[k].length - 1; }, 0);
-    modal('<div class="mbox" style="width:min(560px,96vw)"><div class="card"><div class="hd"><h2>دمج المناصب المكررة</h2></div><div class="bd stack"><p style="margin:0">' + dup.length + ' منصباً مكرراً (' + n + ' بطاقة زائدة) ستُدمج: بطاقة واحدة لكل منصب فيها كل شاغليه، ومقاعدها مجموع المقاعد، وما تحتها ينتقل إليها.</p><div class="pz-pick">' + dup.map(function (k) { var g = groups[k]; return '<label style="display:block"><b>' + esc(g[0].ar || g[0].en) + '</b> — ' + g.length + ' بطاقات، ' + g.reduce(function (t, p) { return t + p.emps.length; }, 0) + ' موظف</label>'; }).join('') + '</div><div class="actions"><button class="btn pri" id="md_go">دمج</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
-    $('#md_go').onclick = function () {
-      var drop = {};
-      dup.forEach(function (k) {
-        var g = groups[k].slice().sort(function (a, b) { return b.emps.length - a.emps.length || (a.order || 0) - (b.order || 0); }), keep = g[0], ids = {};
-        g.forEach(function (p) { ids[p.id] = 1; });
-        var pv = {}; g.forEach(function (p) { if (p.parent && !ids[p.parent]) pv[p.parent] = (pv[p.parent] || 0) + 1 + p.emps.length; });
-        var best = Object.keys(pv).sort(function (a, b) { return pv[b] - pv[a]; })[0]; if (best && !wouldCycle(keep.id, best)) keep.parent = best;
-        g.slice(1).forEach(function (p) { keep.emps = keep.emps.concat(p.emps); keep.count += p.count; keep.hire = (keep.hire || 0) + (p.hire || 0); keep.dotted = (keep.dotted || []).concat(p.dotted || []); if (p.note && keep.note.indexOf(p.note) < 0) keep.note = (keep.note + ' ' + p.note).trim().slice(0, 400); drop[p.id] = keep.id; });
-        keep.dotted = keep.dotted.filter(function (d, i, a) { return a.indexOf(d) === i && !ids[d] && d !== keep.parent; }).slice(0, 6);
+    var p = id ? byId[id] : { id: nextId(), ar: '', en: '', jd: '', dept: parent && byId[parent] ? byId[parent].dept : 0, parent: parent || '', emps: [], count: 1, hire: 0, note: '', order: (kids[parent || ''] || []).length };
+    var holder = {}; D.list.forEach(function (x) { if (x.id !== p.id) (x.emps || []).forEach(function (e) { holder[e] = x; }); });
+    var others = D.list.filter(function (x) { return x.id !== p.id && !under(x.id, p.id); });
+    modal('<div class="mbox" style="width:min(680px,96vw)"><div class="card"><div class="hd"><h2>' + (id ? 'تعديل المنصب' : 'منصب جديد') + '</h2></div><div class="bd stack" style="max-height:72vh;overflow:auto">' +
+      '<label class="f">من وصف وظيفي (اختياري، يملأ الاسم والقسم)<select class="inp" id="pe_jd"><option value="">—</option>' + S.data.jobs.slice().sort(function (a, b) { return (a.ar || '').localeCompare(b.ar || '', 'ar'); }).map(function (j) { return '<option value="' + esc(j.code) + '"' + (j.code === p.jd ? ' selected' : '') + '>' + esc(j.ar || j.en) + '</option>'; }).join('') + '</select></label>' +
+      '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">اسم المنصب<input class="inp" id="pe_ar" value="' + esc(p.ar) + '" maxlength="120"></label><label class="f">Title (EN)<input class="inp" id="pe_en" dir="ltr" value="' + esc(p.en) + '" maxlength="120"></label></div>' +
+      '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">القسم<select class="inp" id="pe_d"><option value="0">—</option>' + S.data.depts.map(function (d) { return '<option value="' + d.no + '"' + (+d.no === +p.dept ? ' selected' : '') + '>' + esc(d.ar || d.en) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="f">يتبع<select class="inp" id="pe_p"><option value="">— أعلى الهيكل —</option>' + others.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === p.parent ? ' selected' : '') + '>' + esc(x.ar || x.en) + '</option>'; }).join('') + '</select></label></div>' +
+      '<div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">عدد المقاعد<input class="inp" type="number" min="1" max="999" id="pe_c" value="' + (p.count || 1) + '"></label><label class="f">مطلوب توظيف<input class="inp" type="number" min="0" max="999" id="pe_h" value="' + (p.hire || 0) + '"></label></div>' +
+      '<div class="f">الشاغلون (<span id="pe_n">' + (p.emps || []).length + '</span>)<input class="inp" id="pe_q" placeholder="ابحث عن موظف…" style="margin:4px 0"><div class="ph-pick" id="pe_pk">' + S.data.emps.slice().sort(function (a, b) { return a[1].localeCompare(b[1], 'ar'); }).map(function (e) { var h = holder[e[0]]; return '<label data-k="' + esc(foldQ(e[1] + ' ' + (profileOf(e[0]).empno || ''))) + '"><input type="checkbox" value="' + esc(e[0]) + '"' + ((p.emps || []).indexOf(e[0]) >= 0 ? ' checked' : '') + '>' + esc(e[1]) + (h ? '<small>في: ' + esc(h.ar || h.en) + '</small>' : '') + '</label>'; }).join('') + '</div></div>' +
+      '<label class="f">ملاحظة<input class="inp" id="pe_note" value="' + esc(p.note || '') + '" maxlength="400"></label><div class="msg" id="pe_m"></div>' +
+      '</div><div class="bd" style="border-top:1px solid var(--line)"><div class="actions" style="margin:0"><button class="btn pri" id="pe_ok">تم</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
+    $('#pe_jd').onchange = function () { var j = JOB[this.value]; if (!j) return; $('#pe_ar').value = j.ar || ''; $('#pe_en').value = j.en || ''; $('#pe_d').value = j.dept; };
+    $('#pe_q').oninput = function () { var q = foldQ(this.value); $$('#pe_pk label').forEach(function (l) { l.hidden = q && l.dataset.k.indexOf(q) < 0; }); };
+    $('#pe_pk').onchange = function () { var n = $$('#pe_pk input:checked').length; $('#pe_n').textContent = n; if (+$('#pe_c').value < n) $('#pe_c').value = n; };
+    $('#pe_ok').onclick = function () {
+      var ar = $('#pe_ar').value.trim(), en = $('#pe_en').value.trim(); if (!ar && !en) { $('#pe_m').className = 'msg err'; $('#pe_m').textContent = 'اكتب اسم المنصب'; return; }
+      var emps = $$('#pe_pk input:checked').map(function (x) { return x.value; });
+      change(function () {
+        emps.forEach(function (e) { var h = holder[e]; if (h) h.emps = h.emps.filter(function (x) { return x !== e; }); });
+        var o = { ar: ar, en: en, jd: $('#pe_jd').value, dept: +$('#pe_d').value || 0, parent: $('#pe_p').value, emps: emps, count: Math.max(emps.length, +$('#pe_c').value || 1), hire: Math.max(0, +$('#pe_h').value || 0), note: $('#pe_note').value.trim() };
+        if (id) Object.assign(byId[id], o); else D.list.push(Object.assign(p, o));
       });
-      D.list = D.list.filter(function (p) { return !drop[p.id]; });
-      D.list.forEach(function (p) { if (drop[p.parent]) p.parent = drop[p.parent]; if (wouldCycle(p.id, p.parent)) p.parent = ''; p.dotted = (p.dotted || []).map(function (d) { return drop[d] || d; }).filter(function (d, i, a) { return d !== p.id && a.indexOf(d) === i; }); });
-      closeModal(); save('دُمجت ' + n + ' بطاقة مكررة');
+      closeModal();
     };
+  };
+  var del = function (id) {
+    var p = byId[id], ks = kids[id] || [];
+    modal('<div class="mbox narrow"><div class="card"><div class="hd"><h2>حذف «' + esc(p.ar || p.en) + '»</h2></div><div class="bd stack">' + (ks.length ? '<p style="margin:0">تحته ' + ks.length + ' منصب.</p><label style="display:flex;gap:6px"><input type="radio" name="pdm" value="up" checked> نقل ما تحته إلى المنصب الأعلى</label><label style="display:flex;gap:6px"><input type="radio" name="pdm" value="all"> حذفه مع كل ما تحته</label>' : '<p style="margin:0">يُحذف المنصب من المخطط (لا يمس بيانات الموظفين).</p>') +
+      '<div class="actions"><button class="btn danger" id="pd_ok">حذف</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
+    $('#pd_ok').onclick = function () { var all = ($('[name="pdm"]:checked') || {}).value === 'all';
+      change(function () { var gone = {}; gone[id] = 1; if (all) D.list.forEach(function (x) { if (under(x.id, id)) gone[x.id] = 1; }); else ks.forEach(function (c) { c.parent = p.parent; }); D.list = D.list.filter(function (x) { return !gone[x.id]; }); });
+      closeModal(); };
   };
   var bindDrag = function () {
-    var drag = null;
-    $$('.pz-node', $('#pzw')).forEach(function (c) {
-      var cd = c.querySelector('.pz-c'); cd.setAttribute('draggable', 'true');
-      cd.addEventListener('dragstart', function (e) { drag = c.dataset.node; c.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', drag); } catch (x) {} });
-      cd.addEventListener('dragend', function () { c.classList.remove('drag'); $$('.pz-node.over').forEach(function (o) { o.classList.remove('over'); }); });
-      cd.addEventListener('dragover', function (e) { if (drag && drag !== c.dataset.node) { e.preventDefault(); c.classList.add('over'); } });
-      cd.addEventListener('dragleave', function () { c.classList.remove('over'); });
-      cd.addEventListener('drop', function (e) { e.preventDefault(); c.classList.remove('over'); var to = c.dataset.node, me = P(drag); if (!me || drag === to) return; if (wouldCycle(drag, to)) { toast('لا يمكن نقل منصب تحت منصب يتبعه'); return; } me.parent = to; me.dotted = (me.dotted || []).filter(function (d) { return d !== to; }); st.open[to] = true; save('نُقل «' + (me.ar || me.en) + '» تحت «' + (P(to).ar || P(to).en) + '»'); });
+    var drag = null, root = $('#phroot');
+    $$('#phw .ph-n').forEach(function (n) {
+      var c = n.querySelector('.ph-c'); c.setAttribute('draggable', 'true');
+      c.addEventListener('dragstart', function (e) { drag = n.dataset.node; n.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', drag); } catch (x) {} });
+      c.addEventListener('dragend', function () { n.classList.remove('drag'); $$('#phw .over').forEach(function (o) { o.classList.remove('over'); }); });
+      c.addEventListener('dragover', function (e) { if (drag && drag !== n.dataset.node) { e.preventDefault(); n.classList.add('over'); } });
+      c.addEventListener('dragleave', function () { n.classList.remove('over'); });
+      c.addEventListener('drop', function (e) { e.preventDefault(); n.classList.remove('over'); var to = n.dataset.node; if (!drag || drag === to) return; if (under(to, drag)) { toast('لا يمكن نقل منصب تحت منصب يتبعه'); return; }
+        change(function () { byId[drag].parent = to; byId[drag].order = (kids[to] || []).length; st.open[to] = true; }); });
     });
+    root.addEventListener('dragover', function (e) { if (drag) { e.preventDefault(); root.classList.add('over'); } });
+    root.addEventListener('dragleave', function () { root.classList.remove('over'); });
+    root.addEventListener('drop', function (e) { e.preventDefault(); root.classList.remove('over'); if (drag) change(function () { byId[drag].parent = ''; }); });
   };
   var buildDraft = function () {
-    modal('<div class="mbox" style="width:min(560px,96vw)"><div class="card"><div class="hd"><h2>بناء الهيكل من البيانات الحالية</h2></div><div class="bd stack"><p style="margin:0">منصب واحد لكل وظيفة، فيه كل شاغليها، تحت المنصب الذي يشغله أغلب مدرائهم (والمدراء الآخرون ارتباط وظيفي منقّط). تُعرض المسودة قبل الحفظ.</p>' +
-      '<label class="tg" style="border:0"><input type="checkbox" id="pb_vac" checked><span class="tx">المقاعد المعتمدة من العدد في كل وصف وظيفي، وكل وصف بلا شاغل منصب شاغر تحت من يرتبط به (مثل مدير المبيعات الوطني)</span></label>' +
-      (D.list.length ? '<div class="msg err">سيحل محل الهيكل الحالي (' + D.list.length + ' منصب) بعد الحفظ.</div>' : '') +
-      '<div class="msg" id="pb_msg"></div><div class="actions"><button class="btn pri" id="pb_go">إنشاء المسودة</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
-    $('#pb_go').onclick = function () {
-      var b = this; b.disabled = true;
-      api('positionsBuild', { vacancies: $('#pb_vac').checked }).then(function (r) {
-        $('#pb_msg').className = 'msg ok'; $('#pb_msg').innerHTML = 'المسودة: <b>' + r.list.length + '</b> منصب (دُمج ' + r.merged + ' تكراراً)، <b>' + r.vacancies + '</b> مقعد شاغر، و<b>' + r.roots + '</b> في قمة الهيكل.';
-        b.disabled = false; b.textContent = 'حفظ المسودة'; b.onclick = function () { twoClick(b, 'تأكيد الحفظ', function () { D.list = r.list; closeModal(); st.edit = true; save('حُفظ الهيكل — راجعه وعدّله'); }); };
-      }).catch(function (e) { b.disabled = false; $('#pb_msg').className = 'msg err'; $('#pb_msg').textContent = e.message; });
-    };
+    modal('<div class="mbox narrow"><div class="card"><div class="hd"><h2>بناء من البيانات الحالية</h2></div><div class="bd stack"><p style="margin:0">منصب لكل وظيفة فيه شاغلوها، تحت منصب مديرهم. يحل محل ما على الشاشة، ولا يُحفظ حتى تضغط «حفظ».</p><div class="msg" id="pb_m"></div><div class="actions"><button class="btn pri" id="pb_go">بناء</button><button class="btn sec" data-close>إلغاء</button></div></div></div></div>');
+    $('#pb_go').onclick = function () { var b = this; b.disabled = true; api('positionsBuild', { vacancies: false }).then(function (r) { closeModal(); st.edit = true; change(function () { D.list = r.list.map(function (x, i) { delete x.dotted; x.order = i; return x; }); }); toast('بُني الهيكل — راجعه ثم احفظ'); }).catch(function (e) { b.disabled = false; $('#pb_m').className = 'msg err'; $('#pb_m').textContent = e.message; }); };
   };
-  $('#pzw').addEventListener('click', function (e) {
-    var z = e.target.closest('[data-z]'); if (z) { var d = +z.dataset.z; if (d === 0) { fit(); requestAnimationFrame(drawDotted); } else if (d === 100) setZoom(1); else setZoom((ui.zoom || +($('#pzc') || {}).dataset.s || 1) + d * .1); return; }
-    if (e.target.closest('[data-full]')) { var w = $('#pzw'); if (document.fullscreenElement) document.exitFullscreen(); else if (w.requestFullscreen) w.requestFullscreen().then(function () { setTimeout(function () { fit(); drawDotted(); }, 200); }); return; }
-    if (e.target.closest('[data-set]')) { settings(); return; }
-    if (e.target.closest('.pz-dlg')) return;
-    var t = e.target.closest('[data-tg]'); if (t) { var p = P(t.dataset.tg); st.open[p.id] = !isOpen(p); draw(); return; }
-    var pe = e.target.closest('[data-pe]'); if (pe) { editPos(pe.dataset.pe); return; }
-    var pa = e.target.closest('[data-pa]'); if (pa) { editPos(null, pa.dataset.pa); return; }
-    var c = e.target.closest('.pz-c'); if (c && D.canEdit && st.edit) { editPos(c.dataset.pid); return; }
-    if (c && !shared) { var x = P(c.dataset.pid); if (x && x.jd) location.hash = '#/jd/' + encodeURIComponent(x.jd); }
-    var row = e.target.closest('[data-row]'); if (row && D.canEdit && st.edit) editPos(row.dataset.row);
+  var save = function () {
+    var b = $('#phsave'); b.disabled = true;
+    api('positionsSave', { list: D.list.map(function (p, i) { var o = Object.assign({}, p); delete o.occ; o.order = p.order == null ? i : p.order; return o; }), rev: D.rev })
+      .then(function (r) { D.rev = r.rev; saved = JSON.stringify(D.list); undo = []; toast('حُفظ الهيكل'); draw(); })
+      .catch(function (e) { toast(e.message); bar(); });
+  };
+  $('#phw').addEventListener('click', function (e) {
+    var t = e.target.closest('[data-tg]'); if (t) { var p = byId[t.dataset.tg]; st.open[p.id] = !isOpen(p); draw(); return; }
+    var a = e.target.closest('[data-pa]'); if (a) { editPos(null, a.dataset.pa); return; }
+    var ed = e.target.closest('[data-pe]'); if (ed) { editPos(ed.dataset.pe); return; }
+    var d = e.target.closest('[data-pd]'); if (d) { del(d.dataset.pd); return; }
+    var r = e.target.closest('[data-row]'); if (r && st.edit) editPos(r.dataset.row);
   });
-  document.addEventListener('fullscreenchange', function () { if ($('#pzw')) setTimeout(function () { fit(true); drawDotted(); }, 150); });
-  $('#pzk').onclick = function (e) { var b = e.target.closest('[data-st]'); if (!b) return; var s = b.dataset.st === 'part' ? 'part' : b.dataset.st; if (b.querySelector('.l').textContent === 'المشغول') s = 'full'; if (b.querySelector('.l').textContent === 'الشاغر') s = 'vac'; if (b.querySelector('.l').textContent === 'مطلوب توظيفه') s = 'hire'; if (b.querySelector('.l').textContent === 'المناصب' || b.querySelector('.l').textContent === 'المقاعد المعتمدة') s = ''; st.state = st.state === s ? '' : s; draw(); };
-  $('#pzview').onclick = function (e) { var b = e.target.closest('[data-v]'); if (!b) return; ui.view = b.dataset.v; ui.zoom = 0; saveUi(); draw(); };
-  $('#pzq').oninput = function () { st.q = this.value; draw(); };
-  $('#pzd').onchange = function () { st.dept = this.value; draw(); };
-  $('#pzdep').value = String(ui.depth); $('#pzdep').onchange = function () { ui.depth = +this.value; st.open = {}; ui.zoom = 0; saveUi(); draw(); };
-  $('#pzedit').onclick = function () { st.edit = !st.edit; draw(); };
-  $('#pzadd').onclick = function () { editPos(null, ''); };
-  $('#pzbuild').onclick = buildDraft; $('#pzmerge').onclick = mergeDup;
-  if ($('#pzshare')) $('#pzshare').onclick = function () { shareLinks(); };
-  $('#pzxl').onclick = function () {
-    index(); XL.save([{ name: 'هيكل المناصب', head: ['رمز المنصب', 'المنصب', 'Title', 'رمز الوصف', 'القسم', 'المقاعد المعتمدة', 'المشغول', 'الشاغر', 'مطلوب توظيف', 'الأولوية', 'شهر التوظيف', 'الشاغلون', 'يرتبط بـ', 'ارتباط وظيفي', 'ملاحظة'],
-      rows: D.list.map(function (p) { var pr = P(p.parent); return [p.id, p.ar, p.en, p.jd ? jcode(p.jd) : '', deptName(p.dept), p.count, p.emps.length, Math.max(0, p.count - p.emps.length), p.hire || 0, p.prio === 'urgent' ? 'عاجلة' : '', p.target || '', (p.occ || []).map(function (o) { return o.name + (o.empno ? ' (' + o.empno + ')' : ''); }).join('، '), pr ? pr.ar || pr.en : '', (p.dotted || []).map(function (d) { var x = P(d); return x ? x.ar || x.en : ''; }).join('، '), p.note || '']; }) }], 'L-O_Position_Structure_' + new Date().toISOString().slice(0, 10) + '.xlsx');
-  };
-  $('#pzpr').onclick = function () {
-    var c = $('#pzc'), sh;
-    if (!$('#pzc')) c = $('#pzcards'); sh = c && c.querySelector('.org-sheet'); if (!sh) { window.print(); return; }
-    c.style.transform = 'none'; c.style.position = 'static'; var z = $('#pzsz'); if (z) { z.style.width = 'auto'; z.style.height = 'auto'; } var dl = $('.pz-dlg'); if (dl) dl.remove();
-    var w = sh.scrollWidth, h = sh.scrollHeight, land = w >= h, PW = land ? 1060 : 730, PH = land ? 725 : 1055, k = Math.min(1, PW / w, PH / h);
-    var pg = document.createElement('style'); pg.id = 'pzpage'; pg.textContent = '@page{size:A4 ' + (land ? 'landscape' : 'portrait') + ';margin:8mm}'; document.head.appendChild(pg);
-    document.body.classList.add('pz-print'); sh.style.zoom = k;
-    var done = function () { window.removeEventListener('afterprint', done); pg.remove(); document.body.classList.remove('pz-print'); sh.style.zoom = ''; c.style.position = ''; draw(); };
+  $('.ph-bar').addEventListener('click', function (e) { var z = e.target.closest('[data-z]'); if (!z) return; var k = +z.dataset.z; if (k === 0) fit(); else { ui.zoom = k === 100 ? 1 : Math.min(2, Math.max(.3, Math.round((curS + k * .1) * 100) / 100)); saveUi(); scale(ui.zoom); } });
+  $('#phfs').onclick = function () { var w = $('#phw'); if (document.fullscreenElement) document.exitFullscreen(); else if (w.requestFullscreen) w.requestFullscreen(); };
+  document.addEventListener('fullscreenchange', function () { if ($('#phw')) setTimeout(function () { if (!ui.zoom) fit(true); }, 150); });
+  $('#phq').oninput = function () { st.q = this.value; draw(); };
+  $('#phdep').value = String(ui.depth); $('#phdep').onchange = function () { ui.depth = +this.value; st.open = {}; saveUi(); draw(); };
+  $('#phstk').checked = !!ui.stack; $('#phstk').onchange = function () { ui.stack = this.checked; saveUi(); draw(); };
+  $('#phcmp').checked = ui.mode === 'compact'; $('#phcmp').onchange = function () { ui.mode = this.checked ? 'compact' : 'std'; saveUi(); draw(); };
+  $('#phv').onclick = function (e) { var b = e.target.closest('[data-v]'); if (!b) return; ui.view = b.dataset.v; saveUi(); draw(); };
+  $('#phedit').onclick = function () { if (st.edit && dirty() && !window.confirm('عندك تغييرات غير محفوظة. تخرج من التخطيط وتبقى على الشاشة حتى تحفظها؟')) return; st.edit = !st.edit; draw(); };
+  $('#phadd').onclick = function () { editPos(null, ''); };
+  $('#phun').onclick = function () { if (!undo.length) return; D.list = JSON.parse(undo.pop()); draw(); };
+  $('#phrv').onclick = function () { push(); D.list = JSON.parse(saved); draw(); };
+  $('#phbuild').onclick = buildDraft; $('#phsave').onclick = save;
+  $('#phxl').onclick = function () { index(); XL.save([{ name: 'هيكل المناصب', head: ['الرمز', 'المنصب', 'Title', 'القسم', 'يتبع', 'المقاعد', 'المشغول', 'للتوظيف', 'الشاغلون', 'ملاحظة'], rows: D.list.map(function (p) { var pr = byId[p.parent]; return [p.id, p.ar, p.en, deptName(p.dept), pr ? pr.ar || pr.en : '', p.count || 1, (p.emps || []).length, p.hire || 0, occ(p).join('، '), p.note || '']; }) }], 'L-O_Position_Chart_' + new Date().toISOString().slice(0, 10) + '.xlsx'); };
+  $('#phpr').onclick = function () {
+    var c = $('#phc'); if (!c) { window.print(); return; } var w = c.offsetWidth, h = c.offsetHeight, land = w >= h, k = Math.min(1, (land ? 1060 : 730) / w, (land ? 725 : 1055) / h);
+    var pg = document.createElement('style'); pg.textContent = '@page{size:A4 ' + (land ? 'landscape' : 'portrait') + ';margin:8mm}'; document.head.appendChild(pg);
+    document.body.classList.add('ph-print'); c.style.transform = 'none'; c.style.zoom = k;
+    var done = function () { window.removeEventListener('afterprint', done); pg.remove(); document.body.classList.remove('ph-print'); c.style.zoom = ''; draw(); };
     window.addEventListener('afterprint', done); setTimeout(function () { window.print(); }, 150);
   };
-  var shareLinks = function () {
-    var url = function (t) { return location.origin + location.pathname + '#/pos-shared/' + t; };
-    var ST = { active: ['ساري', 'r3'], expired: ['منتهٍ', 'rx'], revoked: ['ملغى', 'r0'] };
-    modal('<div class="mbox" style="width:min(720px,96vw)"><div class="card"><div class="hd"><h2>رابط للاطلاع على هيكل المناصب</h2><span class="en">View-only link</span></div><div class="bd stack">' +
-      '<p class="muted" style="margin:0">لمن ليس له حساب: يفتح المخطط بشكله الكامل (المناصب والشاغلون والأعداد) للاطلاع فقط، بلا أرقام وظيفية ولا رواتب ولا تعديل. يظهر الرابط مرة واحدة عند إنشائه، ويمكن إلغاؤه في أي وقت.</p>' +
-      '<div class="grid" style="grid-template-columns:2fr 1fr auto;align-items:end"><label class="f">لمن / ملاحظة<input class="inp" id="sh_note" maxlength="120" placeholder="مثلاً: الإدارة العليا"></label><label class="f">المدة (أيام)<input class="inp" type="number" id="sh_days" min="1" max="90" value="14"></label><button class="btn pri" id="sh_go">' + ic('link') + 'إنشاء رابط</button></div>' +
-      '<div id="sh_new"></div><div id="sh_list"><div class="spin"></div></div><div class="actions"><button class="btn sec" data-close>إغلاق</button></div></div></div></div>');
-    var list = function () { api('posShareList', {}).then(function (r) {
-      $('#sh_list').innerHTML = r.links.length ? '<div class="tw"><table class="t"><thead><tr><th>لمن</th><th>أنشأه</th><th>ينتهي</th><th>الفتح</th><th>الحالة</th><th></th></tr></thead><tbody>' + r.links.map(function (l) {
-        return '<tr><td>' + esc(l.note || '—') + '</td><td>' + esc(l.by) + '<div class="muted num" style="font-size:11px">' + esc(l.at.slice(0, 16)) + '</div></td><td class="num">' + esc(l.exp.slice(0, 10)) + '</td><td class="num">' + l.opens + (l.last ? '<div class="muted" style="font-size:11px">' + esc(l.last.slice(0, 16)) + '</div>' : '') + '</td><td><span class="pill ' + ST[l.state][1] + '">' + ST[l.state][0] + '</span></td><td>' + (l.state === 'active' ? '<button class="btn danger sm" data-rv="' + esc(l.id) + '">إلغاء</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">لا توجد روابط بعد</div>';
-    }).catch(function (e) { $('#sh_list').textContent = e.message; }); };
-    list();
-    $('#sh_list').onclick = function (e) { var b = e.target.closest('[data-rv]'); if (b) twoClick(b, 'تأكيد الإلغاء', function () { api('posShareRevoke', { id: b.dataset.rv }).then(function () { toast('أُلغي الرابط'); list(); }).catch(function (x) { toast(x.message); }); }); };
-    $('#sh_go').onclick = function () { var b = this; b.disabled = true;
-      api('posShareCreate', { days: +$('#sh_days').value, note: $('#sh_note').value }).then(function (r) { b.disabled = false; var u = url(r.token);
-        $('#sh_new').innerHTML = '<div class="note" style="flex-direction:column;gap:8px"><b>الرابط (يظهر الآن فقط — انسخه):</b><input class="inp num" id="sh_url" readonly dir="ltr" value="' + esc(u) + '"><div class="actions"><button class="btn pri sm" id="sh_copy">نسخ الرابط</button><a class="btn sec sm" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('هيكل المناصب — مجموعة الليث العبيدي (للاطلاع)\n' + u) + '">واتساب</a><a class="btn sec sm" href="mailto:?subject=' + encodeURIComponent('هيكل المناصب — مجموعة الليث العبيدي') + '&body=' + encodeURIComponent(u) + '">بريد</a><a class="btn ghost sm" target="_blank" rel="noopener" href="' + esc(u) + '">فتح</a></div></div>';
-        $('#sh_copy').onclick = function () { var i = $('#sh_url'); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).catch(function () { document.execCommand('copy'); }).then(function () { toast('نُسخ الرابط'); }); };
-        list();
-      }).catch(function (e) { b.disabled = false; toast(e.message); }); };
-  };
-  var load = function () { return (shared ? Promise.resolve(shared) : api('positionsGet', {})).then(function (r) { D = r; D.list.forEach(function (p) { p.emps = p.emps || []; p.dotted = p.dotted || []; p.hire = +p.hire || 0; }); $('#pzedit').hidden = !r.canEdit; if ($('#pzshare')) $('#pzshare').hidden = !r.canEdit; if (shared) { $('#pzxl').hidden = true; $('#pzsub').textContent = ''; } if (!r.canEdit) st.edit = false; draw(); if (shared) $('#pzsub').textContent = 'نسخة للاطلاع فقط' + (r.exp ? ' — صالحة حتى ' + String(r.exp).slice(0, 10) : ''); }).catch(function (e) { $('#pzw').innerHTML = '<div class="empty" style="padding:24px;background:#fff">' + esc(e.message) + '</div>'; }); };
-  window.addEventListener('resize', function () { if ($('#pzc') && !ui.zoom) fit(true); });
-  load();
+  window.addEventListener('beforeunload', function (e) { if ($('#phw') && dirty()) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('resize', function () { if ($('#phc') && !ui.zoom) fit(true); });
+  api('positionsGet', {}).then(function (r) { D = r; D.list.forEach(function (p) { p.emps = p.emps || []; delete p.occ; }); saved = JSON.stringify(D.list); draw(); })
+    .catch(function (e) { $('#phw').innerHTML = '<div class="empty" style="padding:24px">' + esc(e.message) + '</div>'; });
 };
 
-/* the view-only page behind a share link: the same chart, sheet and credits, without an account */
-function renderPosShared(tok) {
-  $('#app').innerHTML = '<div class="loading"><div class="spin"></div><div>جارٍ تحميل هيكل المناصب…</div></div>';
-  api('posSharePublic', { share: tok }).then(function (r) {
-    applyBranding(r.settings); DEPT = {}; r.depts.forEach(function (d) { DEPT[d.no] = d; });
-    S.data = { depts: r.depts, jobs: [], emps: [], jobMap: {} }; S.user = { name: 'اطلاع عبر رابط' };
-    $('#app').innerHTML = '<header class="spub"><img src="' + esc(shieldSrc()) + '" alt=""><div><b>' + esc((S.brand || {}).company_ar || 'مجموعة الليث العبيدي') + '</b><span>هيكل المناصب — للاطلاع فقط · Position structure (view only)</span></div></header>' +
-      '<main class="view" id="pzpub" style="max-width:none;margin:0 auto"></main>' +
-      '<footer class="credit-line" style="padding:14px 16px 28px;border:0">نظام الأوصاف الوظيفية ومؤشرات الأداء — بناء وتطوير السيد <b>أوس فراس الشلال</b> · مدير دائرة الموارد البشرية · العراق — مجموعة الليث العبيدي</footer>';
-    VIEWS.positions($('#pzpub'), { list: r.list, rev: 0, at: r.at, by: '', exp: r.exp, canEdit: false });
-  }).catch(function (e) {
-    $('#app').innerHTML = '<header class="spub"><img src="' + esc(shieldSrc()) + '" alt=""><div><b>مجموعة الليث العبيدي</b><span>هيكل المناصب</span></div></header><main class="spub-main"><div class="card"><div class="bd" style="text-align:center;padding:40px 20px"><h2>' + esc(e.message || 'الرابط غير صالح') + '</h2><p class="muted">اطلب رابطاً جديداً من دائرة الموارد البشرية.</p></div></div></main><footer class="credit-line" style="border:0">بناء وتطوير السيد <b>أوس فراس الشلال</b> · مدير دائرة الموارد البشرية · العراق</footer>';
-  });
-}
 boot();
 })();
