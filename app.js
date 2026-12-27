@@ -1051,13 +1051,14 @@ function drawUsers() {
         '<td>' + (x.role !== 'manager' && ROLE_AR[x.role] ? '<span class="pill r2">' + ROLE_AR[x.role] + '</span>' + (x.owner ? ' <span class="tag">مالك النظام</span>' : x.role === 'admin' && x.grants ? '<div class="muted" style="font-size:11.5px">' + ['recall', 'cancel', 'edit', 'exec'].filter(function (k) { return x.grants[k]; }).map(function (k) { return { recall: 'استرجاع', cancel: 'إلغاء', edit: 'تعديل', exec: 'تنفيذ' }[k]; }).join(' · ') + '</div>' : '') + (x.role === 'auditor' && x.scope && ((x.scope.companies || []).length || (x.scope.branches || []).length) ? '<div class="muted" style="font-size:11.5px">نطاق محدد</div>' : '') : esc((x.depts === 'ALL' ? [] : x.depts).map(deptName).join('، ')) + (x.allJD ? '<div class="muted" style="font-size:11.5px">يطّلع على كل الأوصاف</div>' : '') + ((x.heads || []).length ? '<div style="font-size:11.5px"><span class="tag">مدير قسم معتمد: ' + esc(x.heads.map(deptName).join('، ')) + '</span></div>' : '') + (x.perms && x.perms.jd ? '<div class="muted" style="font-size:11.5px">✎ يعدّل الأوصاف</div>' : '') + (x.perms && x.perms.emp ? '<div class="muted" style="font-size:11.5px">✎ يعدّل الموظفين</div>' : '')) + '</td>' +
         '<td>' + (!x.active ? '<span class="pill r0">موقوف</span>' : x.activated ? '<span class="pill r3">فعّال</span>' : '<span class="pill r1">بانتظار التفعيل</span><div class="num" style="font-weight:700;margin-top:3px">' + esc(x.code) + '</div>') + '</td>' +
         '<td class="num">' + x.logins + '</td><td class="num">' + x.actions + '</td><td class="num">' + x.evals + '</td><td class="num" style="font-size:12px">' + esc(x.lastLogin || '—') + '</td>' +
-        '<td class="w"><div class="actions"><button class="btn sec sm" data-ed="' + esc(x.email) + '">تعديل</button>' + (x.code ? '<button class="btn sec sm" data-inv="' + esc(x.email) + '">نص الدعوة</button>' : '') + '<button class="btn sec sm" data-rs="' + esc(x.email) + '">رمز جديد</button></div></td></tr>';
+        '<td class="w"><div class="actions">' + (x.locked ? '<button class="btn pri sm" data-ul="' + esc(x.email) + '" title="محاولات خاطئة كثيرة — الحساب مقفل 15 دقيقة">فك القفل</button>' : '') + '<button class="btn sec sm" data-ed="' + esc(x.email) + '">تعديل</button>' + (x.code ? '<button class="btn sec sm" data-inv="' + esc(x.email) + '">نص الدعوة</button>' : '') + '<button class="btn sec sm" data-rs="' + esc(x.email) + '">رمز جديد</button></div></td></tr>';
     }).join('') + '</tbody></table></div>';
   b.onclick = function (e) {
     var t = e.target.closest('button'); if (!t) return;
     var find = function (m) { return u.filter(function (x) { return x.email === m; })[0]; };
     if (t.dataset.ed) userForm(find(t.dataset.ed));
     if (t.dataset.inv) inviteModal(find(t.dataset.inv), find(t.dataset.inv).code);
+    if (t.dataset.ul) api('unlockUser', { email: t.dataset.ul }).then(function () { find(t.dataset.ul).locked = false; drawUsers(); toast('فُكّ القفل — يقدر يدخل الآن بكلمة مروره'); }).catch(function (er) { toast(er.message); });
     if (t.dataset.rs) api('resetUser', { email: t.dataset.rs }).then(function (r) { var x = find(t.dataset.rs); x.code = r.code; x.activated = false; drawUsers(); inviteModal(x, r.code); }).catch(function (er) { toast(er.message); });
   };
 }
@@ -2933,9 +2934,10 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '5.1.0';
+var APP_VERSION = '5.1.1';
 /* what changed in each release, newest first — the version badge opens it, for the system owner only */
 var RELEASES = [
+  ['5.1.1', '2026-12-27', ['زر «فك القفل» في المستخدمين لمن أُقفل حسابه بعد محاولات دخول خاطئة كثيرة، و«رمز جديد» يفك القفل أيضاً']],
   ['5.1.0', '2026-12-22', ['الوثائق الموقّعة تُفتح داخل النظام في نافذة عرض فوق الشاشة نفسها، مع طباعة وتنزيل، وEsc يغلقها فقط', 'كل ملف يصدر من النظام يحمل هويته: Excel وWord وPDF والطباعة وCSV وملف الـ ERP وZIP الوثائق — الشعار واسم الشركة واسم النظام والجهة المصدرة (دائرة الموارد البشرية – العراق) ومن أصدره والتاريخ ورقم مرجعي وعبارة «بناء وتطوير»، وتُكتب أيضاً في خصائص الملف', 'كل إصدار ملف يُسجَّل في حركات النظام برقمه المرجعي']],
   ['5.0.0', '2026-12-22', ['المكتبة التعليمية: دورة فيديو بالترتيب مع علامة «شوهد» والتشغيل التلقائي للتالي، ترتيب المواد بالسحب، استبدال ملف المادة، وفيديوات شرح جاهزة للتحديثات الجديدة', 'هيكل المناصب صار هيكلاً هرمياً تخطّطه بنفسك: وضع التخطيط، سحب وإفلات لنقل المناصب، إضافة وتعديل وحذف، تراجع وإلغاء، ولا يُحفظ شيء حتى تضغط «حفظ»', 'أُلغيت تحديثات الهيكل السابقة: ورقة الـ ERP، الارتباط المنقّط، رابط الاطلاع، وتحديث المناصب تلقائياً من الأوصاف']],
   ['4.9.1', '2026-12-22', ['«المنصب في الهيكل» يتبع الوصف الوظيفي: إذا بقي فيه مسمى وظيفة سابقة بعد النقل يأخذ مسمى الوظيفة الحالية']],

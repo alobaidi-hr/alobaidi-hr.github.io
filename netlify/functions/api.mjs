@@ -726,6 +726,8 @@ async function tombstone(r, me, reason) {
   const l = await getJSON('purged', []); l.push({ id: r.id, emp: { id: r.emp.id, name: r.emp.name }, type: r.type, period: r.period, stage: r.wf && r.wf.stage, recordRef: r.recordRef || '', at: now(), by: me.u.name, email: me.email, reason: reason || '' });
   await setJSON('purged', l.slice(-2000));
 }
+const failKey = (email) => 'fail/' + crypto.createHash('sha1').update(lower(email)).digest('hex');
+const isLocked = (f) => f && f.n >= MAX_FAILS && Date.now() - f.t < 15 * 60 * 1000;
 /* ---------- routes ---------- */
 const R_ = {} ;
 const R = {
@@ -733,7 +735,7 @@ const R = {
 
   async login({ email, password }) {
     email = lower(email); const pw = String(password || '').trim();
-    const fk = 'fail/' + crypto.createHash('sha1').update(email).digest('hex');
+    const fk = failKey(email);
     const f = await getJSON(fk, { n: 0, t: 0 });
     if (f.n >= MAX_FAILS && Date.now() - f.t < 15 * 60 * 1000) err('locked', 'محاولات كثيرة غير صحيحة. حاول بعد 15 دقيقة.');
     const all = await users(), u = all[email];
@@ -1556,7 +1558,8 @@ const R = {
 
   async listUsers({ token }) {
     const { all } = await admin(token), ev = Object.values(await evals()), vis = await getJSON('visits', []);
-    return { users: Object.entries(all).map(([email, u]) => ({
+    const lk = {}; await Promise.all(Object.keys(all).map(async (m) => { lk[m] = isLocked(await getJSON(failKey(m), null)); }));
+    return { users: Object.entries(all).map(([email, u]) => ({ locked: !!lk[email],
       email, name: u.name, title: u.title || '', role: u.role, depts: deptList(u), allJD: !!u.allJD, active: u.active !== false, perms: permsOf(u),
       owner: isOwner(u), grants: grantsOf(u), scope: u.scope || null, heads: u.heads || [], activated: !!u.hash, code: u.hash ? '' : (u.code || ''), created: u.created || '', lastLogin: u.last_login || '',
       logins: u.visits || 0, actions: vis.filter((v) => v[1] === email).length, evals: ev.filter((x) => x.ev.email === email).length })) };
@@ -1585,7 +1588,12 @@ const R = {
   },
   async resetUser({ token, email }) {
     const { all } = await admin(token), u = all[lower(email)]; if (!u) err('not_found', 'المستخدم غير موجود');
-    const code = randCode(); u.code = code; delete u.hash; delete u.salt; await setJSON('users', all); return { code };
+    const code = randCode(); u.code = code; delete u.hash; delete u.salt; await setJSON('users', all); await setJSON(failKey(email), { n: 0, t: 0 }); return { code };
+  },
+  /* lift the 15-minute sign-in lock after too many wrong passwords; the password itself is unchanged */
+  async unlockUser({ token, email }) {
+    const me = await admin(token), m = lower(email); if (!me.all[m]) err('not_found', 'المستخدم غير موجود');
+    await setJSON(failKey(m), { n: 0, t: 0 }); await logVisit(me.email, me.u.name, 'unlock', m); return {};
   },
   async deleteUser({ token, email }) {
     const me = await admin(token); email = lower(email); if (email === me.email) err('invalid', 'لا يمكنك حذف حسابك');
