@@ -1698,7 +1698,7 @@ function paperPDF(rec, forPrint, html, name) {
       Object.keys(parts).forEach(function (k) { parts[k].className = 'paper pdfpart'; host.appendChild(parts[k]); });
       Array.prototype.slice.call(paper.children).forEach(function (c) { (c.classList.contains('lh') || c.classList.contains('stripe') ? parts.h : c.classList.contains('ft') ? parts.f : parts.b).appendChild(c); });
       if (!parts.f.children.length) parts.f.innerHTML = paperFoot();
-      paper.remove(); return parts;
+      parts.one = paper.classList.contains('fit1'); paper.remove(); return parts;
     });
     var J = window.jspdf.jsPDF, pdf = new J({ unit: 'mm', format: 'a4', compress: true }), out = [];
     return (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () {
@@ -1715,7 +1715,7 @@ function paperPDF(rec, forPrint, html, name) {
             var mm = function (c) { return c.height / c.width * W; };
             var hH = mm(cs[0]), fH = mm(cs[2]), bH = mm(cs[1]), avail = 297 - 2 * M - hH - fH - 6, H = cs[1].height, per = avail / W * cs[1].width;
             var pages = [];
-            if (bH <= avail * 1.08) pages.push([0, H]);
+            if (parts.one || bH <= avail * 1.08) pages.push([0, H]); /* one-page papers (evaluations, job descriptions) are scaled to fit */
             else { var y = 0; while (y < H - 2) { var lim = y + per, cut = lim >= H ? H : (cand.filter(function (b) { return b > y + 60 && b <= lim; }).pop() || lim); cut = Math.min(H, cut); pages.push([y, cut]); y = cut; } }
             pages.forEach(function (p) { out.push({ cs: cs, p: p, hH: hH, fH: fH, avail: avail }); });
           });
@@ -1850,7 +1850,8 @@ function evalPaper(r) {
   var sw = 0; j.b.kpis.forEach(function (k, i) { if (r.a[i] != null) sw += k.w; });
   var sf = PAPER_SELF && r.self && r.self.a && r.self.a.length === j.b.kpis.length ? r.self : null, gp = function (m, x) { if (m == null || x == null) return '—'; var g = m - x; return (g > 0 ? '+' : '') + g; };
   var recAll = ['PROMO'].concat(r.type === 'probation' ? ['CONF', 'EXT'] : []).concat(['KEEP', 'DEV', 'PIP', 'TERM']);
-  return '<div class="paper">' + letterhead('استمارة تقييم الأداء الوظيفي', 'EMPLOYEE PERFORMANCE EVALUATION', 'HR-EVAL-' + esc(r.id) + (r.v ? ' · v' + r.v : '') + (r.recordRef ? ' · ' + esc(r.recordRef) : '')) + (r.wf && r.wf.stage === 'cancelled' ? '<div class="band" style="background:#7a271a"><span>ملغاة — للاطلاع فقط</span><span class="en">CANCELLED</span></div>' : '') +
+  var esig = r.wf && r.wf.sig && Object.keys(r.wf.sig).some(function (k) { return r.wf.sig[k] && r.wf.sig[k].img; });
+  return '<div class="paper fit1">' + letterhead('استمارة تقييم الأداء الوظيفي', 'EMPLOYEE PERFORMANCE EVALUATION', 'HR-EVAL-' + esc(r.id) + (r.v ? ' · v' + r.v : '') + (r.recordRef ? ' · ' + esc(r.recordRef) : '')) + (r.wf && r.wf.stage === 'cancelled' ? '<div class="band" style="background:#7a271a"><span>ملغاة — للاطلاع فقط</span><span class="en">CANCELLED</span></div>' : '') +
     '<table><tr><td class="k">الاسم <span class="en">Name</span></td><td><b>' + esc(r.emp.name) + '</b></td><td class="k">الرقم الوظيفي <span class="en">ID</span></td><td class="num">' + esc(profileOf(r.emp.id).empno || r.emp.id) + '</td></tr>' +
     '<tr><td class="k">المسمى <span class="en">Job</span></td><td>' + esc(j.ar) + ' <span class="en">· ' + esc(j.en) + ' · ' + esc(evCode(r)) + '</span></td><td class="k">القسم <span class="en">Dept.</span></td><td>' + esc(d.ar) + ' <span class="en">· ' + esc(d.en) + '</span></td></tr>' +
     '<tr><td class="k">موقع العمل <span class="en">Site</span></td><td>' + esc(r.emp.br) + '</td><td class="k">المرجع المباشر <span class="en">Reports to</span></td><td>' + esc(r.emp.rep) + '</td></tr>' +
@@ -1875,7 +1876,7 @@ function evalPaper(r) {
     '<div class="band"><span>التوصيات</span><span class="en">RECOMMENDATIONS</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 12px;margin-top:5px">' + recAll.map(function (k) { return '<div>' + box((r.rcs || r.rc).indexOf(k) >= 0) + REC[k][0] + ' <span class="en">' + REC[k][1] + '</span>' + (r.rcs && r.rc.indexOf(k) >= 0 ? ' <span class="en">(مقترح آلياً)</span>' : '') + '</div>'; }).join('') + '</div>' +
     '<div class="notes">' + [['s', 'نقاط القوة', 'Strengths'], ['d', 'مجالات التحسين', 'Improvement'], ['t', 'الاحتياجات التدريبية', 'Training'], ['g', 'أهداف الفترة القادمة', 'Goals']].map(function (n) { return '<div><div class="lb">' + n[1] + ' <span class="en">' + n[2] + '</span></div><div class="box">' + esc(r.n[n[0]]) + '</div></div>'; }).join('') + '</div>' +
     '<div class="notes" style="grid-template-columns:1fr"><div><div class="lb">ملاحظات الموظف <span class="en">Employee comments</span></div><div class="box">' + esc((r.n && r.n.e) || '') + '</div></div></div>' +
-    (PAPER_PRINT ? printSigs(r) : (r.versions ? hrChangesHtml(r, true) : '') + (r.wf ? wfSigChain(r) : sigChain(r))) + paperFoot() + '</div>';
+    (PAPER_PRINT ? (esig ? wfSigChain(r) : printSigs(r)) : (r.versions ? hrChangesHtml(r, true) : '') + (r.wf ? wfSigChain(r) : sigChain(r))) + paperFoot() + '</div>';
 }
 /* signature boxes along the reporting chain: employee › evaluator › department head › department reference › HR › final approval */
 function sigBoxes(list) {
@@ -2934,9 +2935,10 @@ var APPS = [
     tabs: [['settings', 'set', 'الإعدادات']] },
   { id: 'erp', icon: 'erp', ar: 'نظام ERP', en: 'ERP', c: ['#231D2B', '#46384F'], sm: 'الانتقال إلى نظام الـ ERP', href: 'erp/', tabs: [] }
 ];
-var APP_VERSION = '5.1.1';
+var APP_VERSION = '5.2.0';
 /* what changed in each release, newest first — the version badge opens it, for the system owner only */
 var RELEASES = [
+  ['5.2.0', '2026-12-28', ['استمارة التقييم تُطبع وتُنزَّل PDF بورقة A4 واحدة', 'التواقيع الإلكترونية (المقيّم، الموظف، الموارد البشرية، المدير العام) تظهر في الاستمارة المطبوعة مع تاريخ كل توقيع، والاستمارة غير الموقّعة إلكترونياً تبقى بخانات التوقيع اليدوي']],
   ['5.1.1', '2026-12-27', ['زر «فك القفل» في المستخدمين لمن أُقفل حسابه بعد محاولات دخول خاطئة كثيرة، و«رمز جديد» يفك القفل أيضاً']],
   ['5.1.0', '2026-12-22', ['الوثائق الموقّعة تُفتح داخل النظام في نافذة عرض فوق الشاشة نفسها، مع طباعة وتنزيل، وEsc يغلقها فقط', 'كل ملف يصدر من النظام يحمل هويته: Excel وWord وPDF والطباعة وCSV وملف الـ ERP وZIP الوثائق — الشعار واسم الشركة واسم النظام والجهة المصدرة (دائرة الموارد البشرية – العراق) ومن أصدره والتاريخ ورقم مرجعي وعبارة «بناء وتطوير»، وتُكتب أيضاً في خصائص الملف', 'كل إصدار ملف يُسجَّل في حركات النظام برقمه المرجعي']],
   ['5.0.0', '2026-12-22', ['المكتبة التعليمية: دورة فيديو بالترتيب مع علامة «شوهد» والتشغيل التلقائي للتالي، ترتيب المواد بالسحب، استبدال ملف المادة، وفيديوات شرح جاهزة للتحديثات الجديدة', 'هيكل المناصب صار هيكلاً هرمياً تخطّطه بنفسك: وضع التخطيط، سحب وإفلات لنقل المناصب، إضافة وتعديل وحذف، تراجع وإلغاء، ولا يُحفظ شيء حتى تضغط «حفظ»', 'أُلغيت تحديثات الهيكل السابقة: ورقة الـ ERP، الارتباط المنقّط، رابط الاطلاع، وتحديث المناصب تلقائياً من الأوصاف']],
